@@ -17,7 +17,7 @@ check run. Project background: https://github.com/Zzackllack/Configs/issues/172
 
 ## Stack and layout
 
-- `pnpm` workspace with Node 24, TypeScript, Biome, Vitest-free `node:test` + `tsx`.
+- `pnpm` workspace with Node 24, TypeScript 7, Biome, Vitest-free `node:test` + `tsx`.
 - `apps/web`: TanStack Start (React 19, Vite 8, Nitro) + Router, Query, Form, Table v9, Pacer; Tailwind v4. Server functions call the backend through `src/server/reviewer.server.ts` (never expose the backend token to the browser).
 - `apps/reviewer`: Hono HTTP service, GitHub webhook + dashboard API, in-process FIFO worker, Drizzle + SQLite store.
 - `packages/core`: domain schemas, DTOs, ports (`ReviewStore`, `GitHubGateway`, `AgentRunner`), diff anchoring, trigger policy.

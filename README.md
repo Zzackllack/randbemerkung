@@ -19,7 +19,7 @@ Idea and requirements: [Configs issue #172](https://github.com/Zzackllack/Config
 | Layer        | Choice                                                                                                                                       |
 | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
 | Frontend     | TanStack Start, TanStack Router, TanStack Query (+ SSR integration), TanStack Form, TanStack Table v9, TanStack Pacer, React 19, Tailwind v4 |
-| Backend      | Node 24, TypeScript, Hono, Zod, Octokit (`@octokit/auth-app`, `@octokit/webhooks-methods`)                                                   |
+| Backend      | Node 24, TypeScript 7, Hono, Zod, Octokit (`@octokit/auth-app`, `@octokit/webhooks-methods`)                                                 |
 | Persistence  | SQLite via `better-sqlite3`, Drizzle ORM + migrations                                                                                        |
 | Agent bridge | `HttpAgentRunner` → agent-container bridge over NetBird; deterministic demo runner locally                                                   |
 | Tooling      | pnpm workspace, Biome, `node:test` + `tsx`, tsdown, Nitro, Docker Compose                                                                    |

@@ -2,7 +2,9 @@ import {
   type AgentRunInput,
   type AgentRunner,
   agentRunInputSchema,
+  modelIdSchema,
   type ReviewResult,
+  readBoundedText,
   reviewResultSchema,
 } from '@randbemerkung/core'
 
@@ -29,7 +31,10 @@ export class HttpAgentRunner implements AgentRunner {
     this.endpoint = `${options.url.replace(/\/+$/, '')}/v1/review-runs`
   }
 
-  async run(input: AgentRunInput): Promise<ReviewResult> {
+  async run(
+    input: AgentRunInput,
+    onModel?: (model: string) => void,
+  ): Promise<ReviewResult> {
     if (!agentRunInputSchema.safeParse(input).success) {
       throw new Error('Invalid agent runner request')
     }
@@ -57,36 +62,22 @@ export class HttpAgentRunner implements AgentRunner {
       throw new Error(`Agent runner returned HTTP ${response.status}`)
     }
     try {
-      const text = await readResult(response)
+      // Cover the largest valid result even with escaped Unicode.
+      const text = await readBoundedText(response, 3 * 1024 * 1024)
       const result = reviewResultSchema.parse(JSON.parse(text))
-      const encoded = JSON.stringify(result)
+      const header = response.headers.get('x-review-model')
+      const model = header === null ? null : modelIdSchema.parse(header)
+      const encoded = JSON.stringify([result, model])
       if (
         encoded.includes(input.installationToken) ||
         encoded.includes(this.options.token)
       ) {
         throw new Error('Unexpected credential in agent output')
       }
+      if (model) onModel?.(model)
       return result
     } catch {
       throw new Error('Agent runner returned an invalid or incomplete review')
     }
-  }
-}
-
-async function readResult(response: Response): Promise<string> {
-  const reader = response.body?.getReader()
-  if (!reader) throw new Error('Missing agent result')
-  const chunks: Uint8Array[] = []
-  let bytes = 0
-  for (;;) {
-    const { value, done } = await reader.read()
-    if (done) return Buffer.concat(chunks).toString('utf8')
-    bytes += value.byteLength
-    // Cover the largest valid result even with escaped Unicode.
-    if (bytes > 3 * 1024 * 1024) {
-      await reader.cancel()
-      throw new Error('Oversized agent result')
-    }
-    chunks.push(value)
   }
 }

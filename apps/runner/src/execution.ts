@@ -1,22 +1,31 @@
 import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
+import type { AgentRunInput, ReviewResult } from '@randbemerkung/core'
 import type { ExecuteReview } from './app'
 import { checkout } from './checkout'
 import { type Command, runCommand } from './command'
-import { runWorker } from './worker'
+export interface Job {
+  input: AgentRunInput
+  workspace: string
+  command: Command
+  signal: AbortSignal
+  onModel?: (model: string) => void
+}
+
+export type Worker = (job: Job) => Promise<ReviewResult>
 
 export function createExecutor(
-  image: string,
+  worker: Worker,
   root = '/workspace/.randbemerkung/runs',
   command: Command = runCommand,
 ): ExecuteReview {
-  return async (input, signal) => {
+  return async (input, signal, onModel) => {
     await mkdir(root, { recursive: true, mode: 0o700 })
     const workspace = await mkdtemp(join(root, 'review-'))
     try {
       await checkout(input, workspace, signal, command)
       signal.throwIfAborted()
-      return await runWorker(input, workspace, image, signal, command)
+      return await worker({ input, workspace, signal, command, onModel })
     } finally {
       await rm(workspace, { recursive: true, force: true, maxRetries: 3 })
     }

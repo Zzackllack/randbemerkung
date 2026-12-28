@@ -1,23 +1,21 @@
-import { timingSafeEqual } from 'node:crypto'
 import {
   type AgentRunInput,
   agentRunInputSchema,
+  modelIdSchema,
   type ReviewResult,
   reviewResultSchema,
 } from '@randbemerkung/core'
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
+import { authenticated } from './auth'
 import type { RunnerConfig } from './config'
+import { RateLimitError } from './relay'
 
 export type ExecuteReview = (
   input: AgentRunInput,
   signal: AbortSignal,
+  onModel?: (model: string) => void,
 ) => Promise<ReviewResult>
-
-function authenticated(header: string | undefined, expected: Buffer): boolean {
-  const token = Buffer.from(/^Bearer (\S+)$/i.exec(header ?? '')?.[1] ?? '')
-  return token.length === expected.length && timingSafeEqual(token, expected)
-}
 
 export function createRunnerApp(
   config: Pick<RunnerConfig, 'token' | 'maxTimeoutMs'>,
@@ -66,21 +64,29 @@ export function createRunnerApp(
       active = input.runId
       try {
         signal.throwIfAborted()
-        const result = reviewResultSchema.parse(await execute(input, signal))
+        let model = input.model
+        const result = reviewResultSchema.parse(
+          await execute(input, signal, (value) => {
+            model = modelIdSchema.parse(value)
+          }),
+        )
         signal.throwIfAborted()
-        const json = JSON.stringify(result)
+        const json = JSON.stringify([result, model])
         if (
           json.includes(input.installationToken) ||
           json.includes(config.token)
         ) {
           return c.json({ error: 'invalid_result' }, 502)
         }
+        c.header('x-review-model', model)
         return c.json(result)
-      } catch {
+      } catch (error) {
         // Never echo Git, Docker or model diagnostics. They can contain source,
         // bearer credentials or a full untrusted command transcript.
         if (deadline.aborted) return c.json({ error: 'timeout' }, 504)
         if (signal.aborted) return c.json({ error: 'cancelled' }, 503)
+        if (error instanceof RateLimitError)
+          return c.json({ error: 'rate_limited' }, 429)
         return c.json({ error: 'review_failed' }, 502)
       } finally {
         active = undefined

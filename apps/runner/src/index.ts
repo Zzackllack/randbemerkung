@@ -3,6 +3,7 @@ import { serve } from '@hono/node-server'
 import { createRunnerApp } from './app'
 import { loadRunnerConfig } from './config'
 import { createExecutor } from './execution'
+import { createModelWorker } from './model-worker'
 
 async function main() {
   const config = loadRunnerConfig(process.env)
@@ -19,7 +20,7 @@ async function main() {
   const shutdown = new AbortController()
   const app = createRunnerApp(
     config,
-    createExecutor(config.image),
+    createExecutor(createModelWorker(config)),
     shutdown.signal,
   )
   const server = serve(

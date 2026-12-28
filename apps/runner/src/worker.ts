@@ -1,27 +1,56 @@
 import { randomUUID } from 'node:crypto'
-import type { AgentRunInput, ReviewResult } from '@randbemerkung/core'
-import type { Command } from './command'
+import type { ReviewResult } from '@randbemerkung/core'
+import { DOCKER, dockerEnv } from './docker'
+import type { Job } from './execution'
 import { parseOpenCodeOutput } from './opencode'
 
-const DOCKER = '/usr/bin/docker'
-const dockerEnv = {
-  PATH: '/usr/bin:/bin',
-  DOCKER_HOST: 'unix:///var/run/docker.sock',
-  DOCKER_CONFIG: '/run/randbemerkung/no-credentials',
+export interface Connection {
+  network: string
+  baseUrl: string
+  token: string
+}
+
+// OpenCode v2 provider config, injected into an empty home on every run.
+// Never interpolate repository or PR metadata into executable settings.
+function openCodeConfig(baseURL: string) {
+  return JSON.stringify({
+    model: 'review/selected',
+    snapshots: false,
+    providers: {
+      review: {
+        name: 'Review',
+        env: ['REVIEW_MODEL_TOKEN'],
+        package: '@opencode/ai/providers/openai-compatible',
+        settings: { baseURL },
+        models: {
+          selected: {
+            name: 'Review',
+            capabilities: { tools: true, input: ['text'], output: ['text'] },
+            limit: { context: 32768, output: 8192 },
+          },
+        },
+      },
+    },
+    permissions: [
+      { action: 'shell', resource: '*', effect: 'allow' },
+      { action: 'shell', resource: 'git push *', effect: 'deny' },
+      {
+        action: 'external_directory',
+        resource: '/workspace/change.patch',
+        effect: 'allow',
+      },
+      { action: 'edit', resource: '*', effect: 'deny' },
+    ],
+  })
 }
 
 export async function runWorker(
-  input: AgentRunInput,
-  workspace: string,
+  { input, workspace, command, signal }: Job,
   image: string,
-  signal: AbortSignal,
-  command: Command,
+  connection: Connection,
 ): Promise<ReviewResult> {
   const name = `review-${randomUUID()}`
   const options = { cwd: '/', env: dockerEnv, signal }
-  const model = input.model.includes('/')
-    ? input.model
-    : `opencode-go/${input.model}`
   // The socket belongs to the dedicated Sysbox workspace. Never mount it,
   // the bridge's environment or an operator home inside a review worker.
   const create = [
@@ -32,6 +61,8 @@ export async function runWorker(
     '--name',
     name,
     '--log-driver=none',
+    '--network',
+    connection.network,
     '--user=1000:1000',
     '--cap-drop=ALL',
     '--security-opt=no-new-privileges',
@@ -54,6 +85,14 @@ export async function runWorker(
     '--env',
     'OPENCODE_DISABLE_AUTOUPDATE=true',
     '--env',
+    'OPENCODE_DISABLE_MODELS_FETCH=true',
+    '--env',
+    'OPENCODE_DISABLE_FREE_MODELS=true',
+    '--env',
+    'OPENCODE_CONFIG_CONTENT',
+    '--env',
+    'REVIEW_MODEL_TOKEN',
+    '--env',
     'GIT_TERMINAL_PROMPT=0',
     '--entrypoint',
     '/opt/opencode/opencode',
@@ -62,10 +101,17 @@ export async function runWorker(
     '--format',
     'json',
     '--model',
-    model,
+    'review/selected',
   ]
   try {
-    await command(DOCKER, create, options)
+    await command(DOCKER, create, {
+      ...options,
+      env: {
+        ...dockerEnv,
+        OPENCODE_CONFIG_CONTENT: openCodeConfig(connection.baseUrl),
+        REVIEW_MODEL_TOKEN: connection.token,
+      },
+    })
     const output = await command(
       DOCKER,
       ['start', '--attach', '--interactive', name],

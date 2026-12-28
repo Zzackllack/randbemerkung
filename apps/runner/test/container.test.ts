@@ -7,7 +7,7 @@ import { serve } from '@hono/node-server'
 import { HttpAgentRunner } from '@randbemerkung/agent'
 import { createRunnerApp } from '../src/app'
 import { createExecutor } from '../src/execution'
-import { config } from '../src/fixtures'
+import { config, offlineWorker } from '../src/fixtures'
 import { makeRepository } from './repository'
 
 it('runs a disposable process fixture via the real bridge, Git and Docker CLI', async (t) => {
@@ -15,16 +15,18 @@ it('runs a disposable process fixture via the real bridge, Git and Docker CLI', 
   assert.ok(image && /^randbemerkung-worker-fixture:[a-z0-9-]+$/.test(image))
   const { request, command, runs } = await makeRepository(t)
   const workers: string[] = []
-  const execute = createExecutor(image, runs, async (file, args, options) => {
-    if (file === '/usr/bin/docker' && args[0] === 'create') {
-      const name = args[args.indexOf('--name') + 1]
-      assert.ok(name)
-      workers.push(name)
-      // No model or internet is needed to exercise the protocol fixture.
-      args.splice(1, 0, '--network=none')
-    }
-    return command(file, args, options)
-  })
+  const execute = createExecutor(
+    offlineWorker(image),
+    runs,
+    async (file, args, options) => {
+      if (file === '/usr/bin/docker' && args[0] === 'create') {
+        const name = args[args.indexOf('--name') + 1]
+        assert.ok(name)
+        workers.push(name)
+      }
+      return command(file, args, options)
+    },
+  )
   const app = createRunnerApp(config, execute, new AbortController().signal)
   const server = serve({ hostname: '127.0.0.1', port: 0, fetch: app.fetch })
   t.after(() => {

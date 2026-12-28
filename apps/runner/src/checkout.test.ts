@@ -4,12 +4,12 @@ import { join } from 'node:path'
 import { it } from 'node:test'
 import { makeRepository } from '../test/repository'
 import { createExecutor } from './execution'
-import { result, transcript } from './fixtures'
+import { offlineWorker, result, transcript } from './fixtures'
 
 it('authenticates with git, checks out the exact head and diffs from the merge base', async (t) => {
   const { request, command, remote, runs } = await makeRepository(t)
   const execute = createExecutor(
-    'agent-container:test',
+    offlineWorker('agent-container:test'),
     runs,
     async (file, args, options) => {
       if (file === '/usr/bin/git') return command(file, args, options)
@@ -47,7 +47,7 @@ it('removes a refused checkout without contacting the worker', async (t) => {
   const { request, command, remote, runs } = await makeRepository(t)
   let worker = false
   const execute = createExecutor(
-    'agent-container:test',
+    offlineWorker('agent-container:test'),
     runs,
     async (file, args, options) => {
       if (file !== '/usr/bin/git') {

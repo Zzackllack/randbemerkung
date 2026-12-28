@@ -1,5 +1,17 @@
 import type { AgentRunInput, ReviewResult } from '@randbemerkung/core'
 
+import type { Worker } from './execution'
+import { runWorker } from './worker'
+
+export function offlineWorker(image: string): Worker {
+  return (job) =>
+    runWorker(job, image, {
+      network: 'none',
+      token: 'test-temporary-token',
+      baseUrl: 'http://127.0.0.1:1234/v1',
+    })
+}
+
 export const input: AgentRunInput = {
   runId: '4fa24947-346b-468f-a88a-477d7f0e4109',
   model: 'review/test-model',

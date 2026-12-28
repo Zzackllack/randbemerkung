@@ -22,7 +22,8 @@ async function listen(t: TestContext, listener: RequestListener) {
 it('round trips the existing HttpAgentRunner over the bridge HTTP contract', async (t) => {
   const app = createRunnerApp(
     config,
-    async (request) => {
+    async (request, _signal, onModel) => {
+      onModel?.('test-fallback')
       assert.deepEqual(request, input)
       return result
     },
@@ -39,16 +40,27 @@ it('round trips the existing HttpAgentRunner over the bridge HTTP contract', asy
     url: `http://127.0.0.1:${addr.port}/`,
     token: config.token,
   })
-  assert.deepEqual(await runner.run(input), result)
+  let used: string | undefined
+  assert.deepEqual(
+    await runner.run(input, (model) => {
+      used = model
+    }),
+    result,
+  )
+  assert.equal(used, 'test-fallback')
 })
 
 it('does not forward credentials on redirects or relay untrusted bridge errors', async (t) => {
   let redirected = false
+  let model: string | undefined
   let response = { status: 307, body: '' }
   const url = await listen(t, (req, res) => {
     if (req.url !== '/v1/review-runs') redirected = true
     req.resume()
-    res.writeHead(response.status, { Location: '/untrusted' })
+    res.writeHead(response.status, {
+      Location: '/untrusted',
+      ...(model ? { 'x-review-model': model } : {}),
+    })
     res.end(response.body)
   })
   const runner = new HttpAgentRunner({ url, token: config.token })
@@ -58,6 +70,16 @@ it('does not forward credentials on redirects or relay untrusted bridge errors',
   await assert.rejects(runner.run(input), {
     message: 'Agent runner returned HTTP 500',
   })
+  response = { status: 429, body: 'private provider details' }
+  await assert.rejects(runner.run(input), {
+    message: 'Agent runner returned HTTP 429',
+  })
+  response = { status: 200, body: JSON.stringify(result) }
+  for (const id of ['invalid model', config.token, input.installationToken]) {
+    model = id
+    await assert.rejects(runner.run(input), /invalid or incomplete review/)
+  }
+  model = undefined
   for (const body of [
     '',
     'not JSON',

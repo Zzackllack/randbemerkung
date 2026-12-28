@@ -16,8 +16,10 @@ flowchart LR
     G --> D[Checkout + PR diff]
     B -->|internal Docker daemon| W
     D -->|only bind mount| W[Disposable agent-container worker]
+    W -->|temporary bearer| M[Per-run model relay]
     W -->|OpenCode JSON events| B
   end
+  M -->|operator API key| P[Configured inference endpoint]
   B -->|validated ReviewResult| R
 ```
 
@@ -36,6 +38,9 @@ flowchart LR
    home and scratch directories. The sole bind mount is the current run.
    The worker has **no Docker socket**, installation token, bridge secret,
    operator home, SSH agent, GitHub CLI login or personal MCP config.
+   Each job gets an [internal Docker network](https://docs.docker.com/reference/cli/docker/network/create/#internal).
+   The worker has no default route to the internet. Services bound to the
+   bridge gateway can still be reachable. Keep this workspace dedicated.
    Docker-dependent tests inside that worker require a separate isolation
    design. Never mount either Docker socket for a PR.
 4. The bridge invokes the image's native OpenCode binary via
@@ -51,7 +56,8 @@ flowchart LR
    verdict. See the [OpenCode v2.6.6 renderer](https://github.com/anomalyco/opencode/blob/v2.6.6/packages/cli/src/run/noninteractive.ts).
 6. A deadline, client disconnect or shutdown cancels subprocess groups.
    The bridge force-removes the worker with an independent cleanup deadline,
-   then removes the checkout on success or failure. A cleanup error also
+   closes its inference relay, drops the network and removes the checkout on
+   success or failure. A cleanup error also
    fails the request. After a host crash inspect the dedicated inner daemon
    for leftover workers before restoring traffic.
 
@@ -80,13 +86,18 @@ pnpm --filter @randbemerkung/runner build
 On a host with `sysbox-runc` registered, inject these variables through the
 runtime secret store. Never supply the reviewer's full environment.
 
-| Setting                 | Meaning                                                                                                                |
-| ----------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `RUNNER_IMAGE`          | Required trusted `agent-container` image. Pin a reviewed digest such as `ghcr.io/zzackllack/agent-container@sha256:…`. |
-| `AGENT_RUNNER_TOKEN`    | Required dedicated random bearer secret shared with the reviewer, 16–512 printable non-space ASCII characters.         |
-| `RUNNER_BIND_ADDRESS`   | Host loopback by default. Use the private NetBird IP for a remote reviewer.                                            |
-| `RUNNER_PORT`           | Published port, default 8791.                                                                                          |
-| `RUNNER_MAX_TIMEOUT_MS` | Independent cap of 1,000–3,600,000 ms, default 600,000.                                                                |
+| Setting                  | Meaning                                                                                                                |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
+| `RUNNER_IMAGE`           | Required trusted `agent-container` image. Pin a reviewed digest such as `ghcr.io/zzackllack/agent-container@sha256:…`. |
+| `AGENT_RUNNER_TOKEN`     | Required dedicated random bearer secret shared with the reviewer, 16–512 printable non-space ASCII characters.         |
+| `RUNNER_MODEL_PROVIDER`  | `bridge` (default), `opencode-go` or `openai`. See [model routing](#model-routing).                                    |
+| `RUNNER_MODEL_BASE_URL`  | Required for `bridge` and `openai`, including the API version path. Omit for direct Go.                                |
+| `RUNNER_MODEL_API_KEY`   | Dedicated upstream bearer credential. Required and distinct from `AGENT_RUNNER_TOKEN`.                                 |
+| `RUNNER_MODEL_ALLOWED`   | Optional comma-separated model allowlist. Includes any enabled fallbacks.                                              |
+| `RUNNER_MODEL_FALLBACKS` | Up to five comma-separated IDs in priority order. Empty by default.                                                    |
+| `RUNNER_BIND_ADDRESS`    | Host loopback by default. Use the private NetBird IP for a remote reviewer.                                            |
+| `RUNNER_PORT`            | Published port, default 8791.                                                                                          |
+| `RUNNER_MAX_TIMEOUT_MS`  | Independent cap of 1,000–3,600,000 ms, default 600,000.                                                                |
 
 ```sh
 docker compose -f compose.runner.yaml config --quiet
@@ -97,10 +108,49 @@ docker compose -f compose.runner.yaml exec --user agent runner \
 
 The first pull must complete before sending a review. Repeat it when changing
 the image digest. The worker uses `--pull=never`. Keep the port private and
-point the reviewer's `AGENT_RUNNER_URL` at the private base URL. A model
-without a provider prefix currently selects `opencode-go/<model>`. Provider
-credentials are deliberately absent from the worker. Paid model routing
-and live Sysbox validation remain tracked in [TODO.md](../TODO.md).
+point the reviewer's `AGENT_RUNNER_URL` at the private base URL.
+
+## Model routing
+
+Use one provider per runner. The operator sets its endpoint and credential
+outside the review request. Configure only models that support streaming
+Chat Completions, tools, a 32,768-token context and 8,192 output tokens.
+No automatic provider discovery or cross-provider failover occurs.
+
+| Provider      | Endpoint and key                                                                                                                                                                               | Model sent upstream                                                            |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| `bridge`      | Existing [opencode-openai-bridge](https://github.com/Zzackllack/opencode-openai-bridge) base URL such as `http://bridge:8787/v1` and its `BRIDGE_API_KEY`. Configure the Go key on that proxy. | Keeps the `go-` prefix, e.g. `go-kimi-k3`. Other proxy namespaces are refused. |
+| `opencode-go` | [OpenCode Go](https://opencode.ai/docs/console/go/) BYOK, using the [OpenAI endpoint](https://opencode.ai/docs/console/harnesses/#base-urls) at `https://opencode.ai/inference/go/openai/v1`.  | Sends `kimi-k3` for either `go-kimi-k3` or `kimi-k3`.                          |
+| `openai`      | Operator-supplied OpenAI-compatible base URL, such as `https://models.example.org/v1`, and API key.                                                                                            | Unchanged, including namespaced IDs like `org/model:tag`.                      |
+
+The relay appends `/chat/completions` and disables redirects. Both Go paths
+use the review UUID for `x-opencode-session`. Use HTTPS or an encrypted
+private link. Keep request and response logging off at the proxy, since
+inference includes repository contents. Configure rate and spending limits
+there too. A command in the worker can use the current review's temporary
+token while the job runs.
+
+OpenCode receives [a custom provider](https://github.com/anomalyco/opencode/blob/v2.6.6/services/site/src/docs/content/providers.mdx)
+named `review/selected`. Its temporary bearer only opens that job's relay on
+the internal gateway. The relay accepts `POST /v1/chat/completions` for
+`selected`, limits incoming bodies to 16 MiB, replaces the model and
+authorization, and streams the response. The upstream key never enters the
+worker. The bridge rejects a review that did not use this route.
+
+An upstream **HTTP 429** advances to the next configured model for the same
+request. Duplicate IDs are skipped. Subsequent requests stay on the new
+model. Exhaustion stops the worker and returns 429, even if the CLI would
+normally retry. Other upstream errors stop the job. The relay never replays
+a started response or retries invalid review JSON. Successful runs retain
+both the requested and last confirmed route, so manual retry starts with
+the original model.
+
+The dashboard picker is independent. On the reviewer set
+`MODEL_CATALOG_URL` to the complete `/v1/models` URL and, if required,
+`MODEL_CATALOG_API_KEY`. Set `MODEL_CATALOG_PREFIX=go-` for the proxy's Go
+namespace. For a strict shortlist, omit catalog discovery and mirror
+`RUNNER_MODEL_ALLOWED` in `AVAILABLE_MODELS` and choose a matching
+`DEFAULT_MODEL`. Only the runner enforces the allowlist.
 
 ## HTTP contract
 
@@ -112,7 +162,8 @@ two full lowercase commit hashes and a millisecond timeout. The bridge uses
 the smaller of the requested timeout and its server cap.
 
 Success is a plain [ReviewResult](../packages/core/src/review.ts) with a
-verdict, nonempty summary and explicit findings array.
+verdict, nonempty summary and explicit findings array. The
+`X-Review-Model` response header carries the selected model ID separately.
 
 ```json
 {
@@ -137,6 +188,7 @@ verdict, nonempty summary and explicit findings array.
 | 400, 413, 415 | Invalid input, oversized body or unsupported media type     |
 | 401           | Invalid bearer credential                                   |
 | 409           | Duplicate active run ID                                     |
+| 429           | All configured models returned 429                          |
 | 503           | Another review is active or the bridge is closing           |
 | 502, 504      | Checkout, execution or result failure, or deadline exceeded |
 
@@ -164,6 +216,24 @@ Docker CLI end to end. The fixture checks its mount layout, effective user,
 environment, argv, stdin and Git metadata. It tests success, nonzero exit
 after valid-looking events and forced timeout. The image tag, workers and
 run directories are removed. The production binary has no fixture switch.
+
+### Pinned CLI smoke test
+
+This optional test uses the real OpenCode 2.6.6 executable solely inside a
+disposable `agent-container` worker. Pull the same immutable image used in
+[the test](../apps/runner/test/opencode.test.ts). Allow about 4.5 GB for
+the uncompressed image on the local daemon.
+
+```sh
+docker pull ghcr.io/zzackllack/agent-container@sha256:2fd41af1cc97ed0c805a2461866d2a202299a697826ab2617d80dda965003f1d
+pnpm --filter @randbemerkung/runner test:opencode
+```
+
+A simulated model sends 429, then a streaming tool call to read the fixture
+Git head and diff. The test only returns a review after seeing the correct
+head and patch. A second case exhausts the route and checks the 429,
+checkout, container and network cleanup. No external model request, personal
+repository or provider credential is involved.
 
 ### Proof still needed on the Sysbox host
 

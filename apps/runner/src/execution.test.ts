@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { it, type TestContext } from 'node:test'
 import { type Command, runCommand } from './command'
 import { createExecutor } from './execution'
-import { config, input, result, transcript } from './fixtures'
+import { config, input, offlineWorker, result, transcript } from './fixtures'
 
 async function workspaceRoot(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), 'runner-test-'))
@@ -32,7 +32,7 @@ it('separates checkout credentials from the per-run worker and cleans up', async
     if (args[0] === 'rev-parse') return input.pullRequest.headSha
     return ''
   }
-  const execute = createExecutor(image, root, command)
+  const execute = createExecutor(offlineWorker(image), root, command)
   for (let i = 0; i < 2; i++) {
     assert.deepEqual(await execute(input, new AbortController().signal), result)
     assert.deepEqual(await readdir(root), [])
@@ -73,6 +73,9 @@ it('separates checkout credentials from the per-run worker and cleans up', async
     assert.equal(file, '/usr/bin/docker')
     if (args[0] === 'create') {
       assert.ok(args.includes('--read-only'))
+      assert.equal(args[args.indexOf('--network') + 1], 'none')
+      assert.equal(options.env.REVIEW_MODEL_TOKEN, 'test-temporary-token')
+      assert.ok(!JSON.stringify(args).includes('test-temporary-token'))
       assert.ok(args.includes('--security-opt=no-new-privileges'))
       assert.ok(args.includes('--cap-drop=ALL'))
       assert.ok(args.includes('OPENCODE_DISABLE_PROJECT_CONFIG=true'))
@@ -83,7 +86,7 @@ it('separates checkout credentials from the per-run worker and cleans up', async
         '--format',
         'json',
         '--model',
-        input.model,
+        'review/selected',
       ])
       assert.equal(args.filter((x) => x === '--mount').length, 1)
     } else if (args[0] === 'start') {
@@ -126,7 +129,11 @@ it('removes partial checkouts and kills the container even after cancellation', 
       return ''
     }
     await assert.rejects(
-      createExecutor(image, root, command)(input, controller.signal),
+      createExecutor(
+        offlineWorker(image),
+        root,
+        command,
+      )(input, controller.signal),
     )
     if (failure === 'fetch' || failure === 'rev-parse')
       assert.ok(!actions.includes('create'))

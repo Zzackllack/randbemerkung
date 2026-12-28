@@ -18,7 +18,7 @@ async function main() {
     '--format',
     'json',
     '--model',
-    'review/test-model',
+    'review/selected',
   ])
   assert.equal(process.cwd(), '/workspace/repo')
   assert.equal(process.getuid(), 1000)

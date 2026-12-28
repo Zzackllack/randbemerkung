@@ -7,6 +7,7 @@
     "build": "tsdown",
     "typecheck": "tsc --noEmit",
     "test:container": "sh test/run-container.sh",
+    "test:opencode": "DOCKER_HOST=unix:///var/run/docker.sock DOCKER_CONFIG=/run/randbemerkung/no-credentials node --import tsx --test test/opencode.test.ts",
     "test": "node --import tsx --test \"src/**/*.test.ts\""
   },
   "dependencies": {

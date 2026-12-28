@@ -150,6 +150,8 @@ it('fails closed outside the configured toolchain or with malformed runner setti
     AGENT_RUNNER_TOKEN: config.token,
     RUNNER_IMAGE: 'ghcr.io/zzackllack/agent-container:latest',
     WORKSPACE_DOCKER_ENABLED: 'true',
+    RUNNER_MODEL_BASE_URL: 'https://proxy.invalid/v1',
+    RUNNER_MODEL_API_KEY: 'test-upstream-secret',
   }
   const loaded = loadRunnerConfig(env)
   assert.equal(loaded.host, '127.0.0.1')
@@ -160,12 +162,23 @@ it('fails closed outside the configured toolchain or with malformed runner setti
     { RUNNER_IMAGE: '--network=host' },
     { AGENT_RUNNER_TOKEN: 'secret' },
     { RUNNER_PORT: '0' },
+    { RUNNER_MODEL_API_KEY: '' },
+    { RUNNER_MODEL_API_KEY: config.token },
+    { RUNNER_MODEL_BASE_URL: '' },
+    { RUNNER_MODEL_BASE_URL: 'http://user:secret@example.invalid' },
+    { RUNNER_MODEL_BASE_URL: 'https://proxy.invalid/v1?secret=yes' },
+    { RUNNER_MODEL_BASE_URL: 'file:///tmp/other' },
+    { RUNNER_MODEL_PROVIDER: 'opencode-go' },
+    { RUNNER_MODEL_PROVIDER: 'other' },
+    { RUNNER_MODEL_FALLBACKS: 'free-tier' },
+    { RUNNER_MODEL_FALLBACKS: 'go-b', RUNNER_MODEL_ALLOWED: 'go-a' },
+    { RUNNER_MODEL_FALLBACKS: 'go-a,go-b,go-c,go-d,go-e,go-f' },
     { RUNNER_MAX_TIMEOUT_MS: 'NaN' },
   ]) {
     assert.throws(
       () => loadRunnerConfig({ ...env, ...override }),
       (error: Error) =>
-        !error.message.includes('secret') &&
+        !error.message.includes('test-upstream-secret') &&
         !error.message.includes(config.token),
     )
   }

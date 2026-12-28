@@ -26,6 +26,8 @@ it('keeps the dedicated Sysbox service off public ports and personal volumes', (
         DOCKER_CONFIG: process.env.DOCKER_CONFIG,
         AGENT_RUNNER_TOKEN: config.token,
         RUNNER_IMAGE: 'agent-container:test',
+        RUNNER_MODEL_BASE_URL: 'http://proxy.invalid/v1',
+        RUNNER_MODEL_API_KEY: 'test-upstream-secret',
       },
     },
   )
@@ -77,6 +79,11 @@ it('keeps the dedicated Sysbox service off public ports and personal volumes', (
     'RUNNER_HOST',
     'RUNNER_IMAGE',
     'RUNNER_MAX_TIMEOUT_MS',
+    'RUNNER_MODEL_ALLOWED',
+    'RUNNER_MODEL_API_KEY',
+    'RUNNER_MODEL_BASE_URL',
+    'RUNNER_MODEL_FALLBACKS',
+    'RUNNER_MODEL_PROVIDER',
     'WORKSPACE_DOCKER_ENABLED',
   ])
 })

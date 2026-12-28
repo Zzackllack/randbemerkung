@@ -15,6 +15,13 @@
       "when": 1798436092194,
       "tag": "0001_sweet_microbe",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1798437222760,
+      "tag": "0002_wakeful_mercury",
+      "breakpoints": true
     }
   ]
 }

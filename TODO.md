@@ -13,8 +13,8 @@ The issue should only be closed once the live-verification items (especially **G
 
 - Scaffold, domain pipeline, fail-closed behaviour, dashboard, demo mode, SQLite store, GitHub App gateway client, agent-runner client and both compose stacks are in place.
 - **Not yet proven:** any real GitHub App webhook/review/check flow on a real PR.
-- The [review-runner bridge](docs/agent-runner.md) builds as one module. HTTP and subprocess tests pass locally. Sysbox, model and GitHub App verification remain open.
-- **Not started:** SSO/Authentik, public webhook ingress, published images/Coolify deploy, live model routing, review-quality evaluation.
+- The [review-runner bridge](docs/agent-runner.md) builds as one module. Local tests exercised Git, Docker and OpenCode 2.6.6 with simulated inference. Sysbox, paid inference and GitHub App verification remain open.
+- **Not started:** SSO/Authentik, public webhook ingress, published images/Coolify deploy and review-quality evaluation.
 
 ## A. Review behavior
 
@@ -45,23 +45,23 @@ The issue should only be closed once the live-verification items (especially **G
 
 - [ ] **C1** Execute inside the existing `agent-container` on Sysbox, not on the bare host. — The bridge and dedicated Sysbox stack exist. Running a real review inside that stack is unverified.
 - [ ] **C2** Own filesystem and workspace, isolated from the personal workspace. — Private per-run checkout and disposable worker implemented. Verify runtime isolation on the Sysbox host.
-- [ ] **C3** Full tool parity: shell, file read/write, MCP, web search/fetch, curl, Java, Python, pnpm/npm. — The worker reuses the full image. Shell, MCP and tool parity need a live test.
-- [ ] **C4** Can actually run commands and containers, not just produce text. — OpenCode CLI is wired. The agent has no daemon socket. Prove commands and design safe container tests before enabling them.
+- [ ] **C3** Full tool parity: shell, file read/write, MCP, web search/fetch, curl, Java, Python, pnpm/npm. — The pinned OpenCode worker read a real fixture checkout and diff via shell. Remaining tools, MCP and deployed parity need proof.
+- [ ] **C4** Can actually run commands and containers, not just produce text. — A simulated model invoked shell through OpenCode 2.6.6 in the isolated worker. Container execution still needs a safe design. Never mount a daemon socket.
 - [ ] **C5** Reuse the existing image; bundle dependencies instead of building a new image per feature. — One bundled module targeting the existing image and a cached worker copy. Verify the digest and both launches in Sysbox.
 - [ ] **C6** Volumes isolated from personal credentials and private projects. — The rendered Compose project and isolated Docker fixture passed mount and credential assertions. Audit the deployed Sysbox instance.
 - [ ] **C7** Decide shared config: Codex/OpenCode auth, MCP servers, `AGENTS.md` — share, copy, or keep separate. — The bridge keeps auth, MCP and instructions separate. Live configuration audit pending.
 - [ ] **C8** Clone/checkout the repo and diff inside the container. — Real Git smart-HTTP fixture proved exact checkout and merge-base diff under test. Verify on Sysbox.
-- [ ] **C9** Internet access for docs and Context7 during review. — available in agent-container, but not wired or verified for review runs.
+- [ ] **C9** Internet access for docs and Context7 during review. — The internal review network has no default route. A narrow, trusted documentation service still needs design and verification.
 
 ## D. Models and cost
 
-- [ ] **D1** Native OpenCode Go as a BYOK provider. — model IDs can be passed to the runner, but provider setup/auth inside the bridge is not implemented.
-- [ ] **D2** Arbitrary OpenAI-compatible base URL. — `MODEL_CATALOG_URL` supports arbitrary OpenAI-compatible model discovery; agent inference base URL wiring is not implemented.
-- [ ] **D3** Reuse the existing opencode→openai bridge, protected by an API key. — model catalog client can call it with a bearer key; review agent inference is not routed through it yet.
+- [x] **D1** Native OpenCode Go as a BYOK provider. — Direct Go endpoint, stable session, model ID translation and bearer headers tested against a simulated upstream. Real key verification pending.
+- [x] **D2** Arbitrary OpenAI-compatible base URL. — Configurable Chat Completions endpoint with prefix paths, streaming, tools, bearer auth and namespaced IDs tested locally.
+- [x] **D3** Reuse the existing opencode→openai bridge, protected by an API key. — Default `bridge` route enforces Go IDs. Pinned CLI test verified the proxy request contract with a provider double. Live proxy test remains under D7.
 - [x] **D4** Models discoverable; default model switchable in the UI. — model catalog endpoint + Settings selector implemented; live catalog call needs a running bridge to verify.
-- [ ] **D5** No free-tier dependency; 429s must fall back or fail loudly, never silently skip. — fail-closed path exists on any agent failure; explicit 429 retry/fallback/rotation is not implemented.
+- [x] **D5** No free-tier dependency. Rate limits must fall back or fail loudly. — Pinned CLI tests proved both a 429 switch and 429 exhaustion with teardown. Reviewer tests verified stored model choice, failure check and no review on exhaustion.
 - [ ] **D6** Per-repo or per-purpose model profiles. — not implemented; single default model per settings.
-- [ ] **D7** Traffic routed through the own proxy to control cost. — runner URL/model catalog URL are configurable; proxy routing is not enforced or verified.
+- [ ] **D7** Traffic routed through the own proxy to control cost. — The isolated worker has one per-run relay, operator-configured route and optional allowlist. Verify a live `bridge` review with the proxy's redacted usage record, matched session ID and spending controls.
 
 ## E. UI, config, deployment
 
@@ -110,11 +110,11 @@ The issue should only be closed once the live-verification items (especially **G
 ## Next steps (recommended order)
 
 1. [x] Implement the `agent-container` review-runner bridge from [docs/agent-runner.md](docs/agent-runner.md). — `apps/runner` bundles to one module. `pnpm verify` passed with 14 runner tests covering authenticated HTTP, bounded execution, cleanup and validated OpenCode events. Compose config validated. Live proof belongs to step 2.
-2. [ ] Run the bridge locally against a test double and then inside the real Sysbox `agent-container`. — Local `pnpm --filter @randbemerkung/runner test:container` passed with authenticated Git, HTTP, Docker, mount/credential checks, failure and timeout cleanup. The available Docker daemon lists only runc. Follow the [Sysbox proof checklist](docs/agent-runner.md#proof-still-needed-on-the-sysbox-host) on a dedicated host with the pinned image, a test installation and provider credentials.
+2. [ ] Run the bridge locally against a test double and then inside the real Sysbox `agent-container`. — Local `pnpm --filter @randbemerkung/runner test:container` passed with authenticated Git, HTTP, Docker, mount/credential checks, failure and timeout cleanup. The [pinned CLI smoke test](docs/agent-runner.md#pinned-cli-smoke-test) passed shell, streaming, 429 and cleanup cases with the published image and simulated inference. The available Docker daemon lists only runc. Follow the [Sysbox proof checklist](docs/agent-runner.md#proof-still-needed-on-the-sysbox-host) on a dedicated host with the pinned image, a test installation and provider credentials.
 3. [ ] Create the real GitHub App (permissions, events, avatar, private key, webhook secret), configure production env, allowlist a test installation.
 4. [ ] Set up public webhook ingress (tunnel/relay) and deploy the backend stack; deploy the web stack separately behind Authentik/NetBird.
 5. [ ] Verify end-to-end on a real PR: inline comments, `APPROVE` and `REQUEST_CHANGES`, blocking check, fail-closed failure check; record proof for **G1**.
-6. [ ] Wire `opencode-openai-bridge` / OpenCode Go model routing and add explicit 429/fallback handling (**D1–D3, D5, D7**).
+6. [x] Wire `opencode-openai-bridge` / OpenCode Go model routing and add explicit 429/fallback handling (**D1–D3, D5, D7**). — [Routing modes](docs/agent-runner.md#model-routing), model catalog filters, named fallback and fail-closed paths tested locally. D7 still needs live proof.
 7. [x] Implement review-thread reconciliation on synchronize and same-head check updates. — SQLite retry and recovery tests, force-push and resolution fixtures, Octokit HTTP simulations and offline GitHub GraphQL schema validation pass. Verify the App viewer, live thread behavior and check transitions under step 5.
 8. [ ] Publish container images and deploy via Coolify (separate frontend resource, `WEB_IMAGE`).
 9. [ ] Decide remaining open items: doc-only PR policy, write access/push fixes, shared agent config, per-repo model profiles, webhook ingress choice, Authentik details, white-label scope.

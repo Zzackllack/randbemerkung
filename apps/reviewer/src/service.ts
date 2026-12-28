@@ -8,6 +8,7 @@ import {
   type GitHubGateway,
   type IngestionOutcome,
   type Installation,
+  modelIdSchema,
   type OverviewDto,
   type PullRequestEvent,
   REVIEW_SETTINGS_DEFAULTS,
@@ -245,6 +246,7 @@ export class ReviewService {
       finishedAt: null,
       verdict: null,
       summary: null,
+      effectiveModel: null,
       error: null,
       checkConclusion: null,
     })
@@ -280,25 +282,33 @@ export class ReviewService {
         headSha: run.headSha,
       })
 
-      const rawResult = await this.runner.run({
-        runId: run.id,
-        model: run.model,
-        repository: {
-          fullName: run.repoFullName,
-          cloneUrl: `https://github.com/${run.repoFullName}.git`,
+      let effectiveModel: string | null = null
+      const rawResult = await this.runner.run(
+        {
+          runId: run.id,
+          model: run.model,
+          repository: {
+            fullName: run.repoFullName,
+            cloneUrl: `https://github.com/${run.repoFullName}.git`,
+          },
+          pullRequest: {
+            number: run.prNumber,
+            title: run.prTitle,
+            author: run.prAuthor,
+            baseSha: run.baseSha,
+            headSha: run.headSha,
+          },
+          installationToken: installationToken.token,
+          instructions,
+          timeoutMs: this.config.agentTimeoutMs,
         },
-        pullRequest: {
-          number: run.prNumber,
-          title: run.prTitle,
-          author: run.prAuthor,
-          baseSha: run.baseSha,
-          headSha: run.headSha,
+        (model) => {
+          effectiveModel = modelIdSchema.parse(model)
         },
-        installationToken: installationToken.token,
-        instructions,
-        timeoutMs: this.config.agentTimeoutMs,
-      })
+      )
       const result = reviewResultSchema.parse(rawResult)
+      if (effectiveModel)
+        await this.store.updateReviewRun(runId, { effectiveModel })
 
       const published = await publication.publish(result)
       const conclusion = checkConclusionForRun(
@@ -315,7 +325,6 @@ export class ReviewService {
         status: 'completed',
         verdict: result.verdict,
         summary: result.summary,
-        model: run.model,
         ...completedCheck,
         finishedAt: this.timestamp(),
         error: null,
@@ -326,6 +335,8 @@ export class ReviewService {
         repo: run.repoFullName,
         pr: run.prNumber,
         verdict: result.verdict,
+        requestedModel: run.model,
+        effectiveModel,
         reviewEvent: published.event,
         checkConclusion: conclusion,
         findings: result.findings.length,

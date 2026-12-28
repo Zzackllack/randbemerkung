@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { modelIdSchema } from './agent'
 
 export const reviewVerdictSchema = z.enum([
   'approve',
@@ -66,7 +67,7 @@ export const checkConclusionSchema = z.enum(['success', 'failure', 'neutral'])
 export type CheckConclusion = z.infer<typeof checkConclusionSchema>
 
 export const reviewSettingsSchema = z.object({
-  defaultModel: z.string().trim().min(1).max(200),
+  defaultModel: z.string().trim().pipe(modelIdSchema),
   checkName: z.string().trim().min(1).max(64),
   blockOnRequestChanges: z.boolean(),
   reviewDrafts: z.boolean(),

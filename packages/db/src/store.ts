@@ -374,6 +374,7 @@ function mapRun(row: typeof reviewRuns.$inferSelect): ReviewRun {
     verdict: row.verdict,
     summary: row.summary,
     model: row.model,
+    effectiveModel: row.effectiveModel,
     checkName: row.checkName,
     checkRunId: row.checkRunId,
     checkConclusion: row.checkConclusion,

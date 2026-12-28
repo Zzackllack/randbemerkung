@@ -66,8 +66,12 @@ requirements source is [Configs issue #172](https://github.com/Zzackllack/Config
   (default shape `{ data: [{ id }] }`, e.g. `opencode-openai-bridge`
   `/v1/models` protected by `MODEL_CATALOG_API_KEY`). Falls back to
   `AVAILABLE_MODELS` + `DEFAULT_MODEL` and reports the source in the UI.
-- The model is snapshotted onto the run when queued; changing the default
-  affects newly queued runs, not running ones.
+- A run keeps its requested model from queue time. The dashboard also records
+  the [model selected by the relay](agent-runner.md#model-routing). Retries
+  start with the requested model. Only an upstream 429 can select another
+  configured model. Default to the operator's proxy, with the Go namespace
+  enforced independently of the model picker. Keep upstream credentials out
+  of the worker because PR-controlled commands can inspect its environment.
 
 ## Deployment and auth
 

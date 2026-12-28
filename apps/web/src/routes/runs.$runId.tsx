@@ -21,6 +21,7 @@ import {
 import {
   formatDateTime,
   formatDuration,
+  formatModel,
   mountLineRange,
   prUrl,
   shortSha,
@@ -93,7 +94,7 @@ function RunDetailPage() {
             </div>
             <p className="mt-3 text-xs text-muted">
               Opened by {run.prAuthor} · queued {formatDateTime(run.createdAt)}{' '}
-              · {run.model}
+              · {formatModel(run)}
             </p>
           </div>
 
@@ -152,8 +153,7 @@ function RunDetailPage() {
               </h2>
               <p className="mt-1 text-sm leading-relaxed text-muted">
                 The page refreshes automatically while the run is in progress.
-                The check stays absent until the review completes or fails
-                closed.
+                GitHub shows a pending check once the worker starts the review.
               </p>
             </div>
           </div>
@@ -172,8 +172,8 @@ function RunDetailPage() {
                 Review failed closed
               </h2>
               <p className="mt-1 text-sm leading-relaxed text-muted">
-                No approval was posted. A failing check was recorded when
-                possible so the pull request cannot merge on a missing review.
+                The review did not finish. Check GitHub for any review already
+                posted and confirm that the required check is blocking merges.
               </p>
               <pre className="mt-3 overflow-x-auto rounded-lg bg-bad-soft px-3 py-2 font-mono text-xs leading-relaxed whitespace-pre-wrap text-bad">
                 {run.error ?? 'Unknown error'}
@@ -193,7 +193,11 @@ function RunDetailPage() {
             {run.summary ?? 'No summary was returned.'}
           </p>
           <div className="mt-5 grid gap-3 border-t border-line pt-4 text-xs text-muted sm:grid-cols-2 lg:grid-cols-4">
-            <MetaItem label="Model" value={run.model} mono />
+            <MetaItem
+              label="Model used"
+              value={run.effectiveModel ?? run.model}
+              mono
+            />
             <MetaItem label="Trigger" value={run.trigger} />
             <MetaItem label="Started" value={formatDateTime(run.startedAt)} />
             <MetaItem
@@ -285,7 +289,12 @@ function RunDetailPage() {
             label="Installation ID"
             value={String(run.installationId)}
           />
-          <MetaItem label="Model" value={run.model} mono />
+          <MetaItem label="Requested model" value={run.model} mono />
+          <MetaItem
+            label="Reported model"
+            value={run.effectiveModel ?? '—'}
+            mono
+          />
           <MetaItem label="Head SHA" value={shortSha(run.headSha)} mono />
           <MetaItem label="Base SHA" value={shortSha(run.baseSha)} mono />
           <MetaItem

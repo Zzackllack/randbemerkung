@@ -110,6 +110,7 @@ class FakeRunner implements AgentRunner {
   readonly name = 'fake-agent'
   readonly inputs: AgentRunInput[] = []
   calls = 0
+  effectiveModel?: string
 
   constructor(
     private readonly behaviour: (
@@ -117,7 +118,11 @@ class FakeRunner implements AgentRunner {
     ) => Promise<ReviewResult> | ReviewResult,
   ) {}
 
-  async run(input: AgentRunInput): Promise<ReviewResult> {
+  async run(
+    input: AgentRunInput,
+    onModel?: (model: string) => void,
+  ): Promise<ReviewResult> {
+    if (this.effectiveModel) onModel?.(this.effectiveModel)
     this.inputs.push(input)
     this.calls += 1
     return this.behaviour(input)
@@ -497,6 +502,39 @@ describe('reviewing a moving PR', () => {
 })
 
 describe('ReviewService processing', () => {
+  it('records fallback separately and retries the requested model', async (t) => {
+    const { service, runner } = createTestContext(t, () => requestChangesResult)
+    await allowInstallation(service)
+    runner.effectiveModel = 'fallback'
+    const run = await push(service, 'a')
+    assert.ok(run)
+    assert.equal(run.model, 'demo-model')
+    assert.equal(run.effectiveModel, 'fallback')
+    const retry = await service.createRetry(run.id)
+    assert.ok(retry)
+    assert.equal(retry.effectiveModel, null)
+    runner.effectiveModel = undefined
+    const completed = await service.processRun(retry.id)
+    assert.equal(completed?.effectiveModel, null)
+    assert.deepEqual(
+      runner.inputs.map((input) => input.model),
+      ['demo-model', 'demo-model'],
+    )
+    assert.equal((await service.getRun(run.id))?.effectiveModel, 'fallback')
+  })
+
+  it('keeps rate limits visible and fails the check without a review', async (t) => {
+    const { service, github } = createTestContext(t, () => {
+      throw new Error('Agent runner returned HTTP 429')
+    })
+    await allowInstallation(service)
+    const run = await push(service, 'a')
+    assert.equal(run?.status, 'failed')
+    assert.match(run?.error ?? '', /429/)
+    assert.equal(github.checks.at(-1)?.conclusion, 'failure')
+    assert.equal(github.reviews.length, 0)
+  })
+
   it('publishes anchored comments, folds unanchored findings into the body and fails the check', async (t) => {
     const { service, github, runner } = createTestContext(
       t,

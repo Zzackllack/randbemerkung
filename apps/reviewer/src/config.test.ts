@@ -55,6 +55,24 @@ describe('loadConfig', () => {
     assert.throws(() => loadConfig({ PORT: '70000' }), ConfigError)
   })
 
+  it('rejects invalid routing and catalog config without printing values', () => {
+    for (const [key, value] of [
+      ['DEFAULT_MODEL', '--invalid'],
+      ['AVAILABLE_MODELS', 'go-valid,wrong name'],
+      ['MODEL_CATALOG_URL', 'https://user:secret@example.invalid/models'],
+      ['MODEL_CATALOG_PREFIX', '?secret='],
+      ['AGENT_RUNNER_URL', 'https://example.invalid/reviews?key=secret'],
+    ] as const) {
+      assert.throws(
+        () => loadConfig({ ...productionEnv, [key]: value }),
+        (error: unknown) =>
+          error instanceof ConfigError &&
+          error.message.includes(key) &&
+          !error.message.includes(value),
+      )
+    }
+  })
+
   it('rejects weak secrets in production', () => {
     assert.throws(
       () => loadConfig({ ...productionEnv, DASHBOARD_API_TOKEN: 'short' }),

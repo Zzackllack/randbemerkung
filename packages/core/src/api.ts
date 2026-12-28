@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { modelIdSchema } from './agent'
 import { reviewFindingSchema, reviewSettingsSchema } from './review'
 
 export const installationDtoSchema = z.object({
@@ -25,6 +26,7 @@ export const reviewRunSummarySchema = z.object({
   verdict: z.enum(['approve', 'request_changes', 'comment']).nullable(),
   summary: z.string().nullable(),
   model: z.string(),
+  effectiveModel: modelIdSchema.nullable().default(null),
   checkName: z.string().nullable(),
   checkRunId: z.number().int().nullable(),
   checkConclusion: z.enum(['success', 'failure', 'neutral']).nullable(),

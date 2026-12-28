@@ -1,4 +1,8 @@
-import { DEFAULT_MODEL } from '@randbemerkung/core'
+import {
+  DEFAULT_MODEL,
+  modelIdSchema,
+  serviceUrlSchema,
+} from '@randbemerkung/core'
 
 export class ConfigError extends Error {
   constructor(message: string) {
@@ -19,6 +23,7 @@ export interface BaseConfig {
   availableModels: string[]
   modelCatalogUrl?: string
   modelCatalogApiKey?: string
+  modelCatalogPrefix?: string
 }
 
 export interface DemoConfig extends BaseConfig {
@@ -63,7 +68,23 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     availableModels: splitList(env.AVAILABLE_MODELS),
     modelCatalogUrl: readString(env, 'MODEL_CATALOG_URL'),
     modelCatalogApiKey: readString(env, 'MODEL_CATALOG_API_KEY'),
+    modelCatalogPrefix: readString(env, 'MODEL_CATALOG_PREFIX'),
   }
+
+  if (!modelIdSchema.safeParse(base.defaultModel).success)
+    throw new ConfigError('Invalid DEFAULT_MODEL')
+  if (base.availableModels.some((id) => !modelIdSchema.safeParse(id).success))
+    throw new ConfigError('Invalid AVAILABLE_MODELS')
+  if (
+    base.modelCatalogUrl &&
+    !serviceUrlSchema.safeParse(base.modelCatalogUrl).success
+  )
+    throw new ConfigError('Invalid MODEL_CATALOG_URL')
+  if (
+    base.modelCatalogPrefix &&
+    !modelIdSchema.safeParse(base.modelCatalogPrefix).success
+  )
+    throw new ConfigError('Invalid MODEL_CATALOG_PREFIX')
 
   if (mode === 'demo') {
     return {
@@ -99,12 +120,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     throw new ConfigError('GITHUB_APP_ID must be a numeric GitHub App ID')
   }
   const agentUrl = required(env, 'AGENT_RUNNER_URL')
-  try {
-    const parsed = new URL(agentUrl)
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-      throw new Error('unsupported protocol')
-    }
-  } catch {
+  if (!serviceUrlSchema.safeParse(agentUrl).success) {
     throw new ConfigError('AGENT_RUNNER_URL must be a valid http(s) URL')
   }
   const agentToken = required(env, 'AGENT_RUNNER_TOKEN')

@@ -1,11 +1,16 @@
-import type { ModelCatalogDto, ModelInfo } from '@randbemerkung/core'
+import {
+  type ModelCatalogDto,
+  type ModelInfo,
+  modelIdSchema,
+  readBoundedText,
+} from '@randbemerkung/core'
 import { z } from 'zod'
 import type { Logger } from './logger'
 
 const openAiModelsSchema = z.object({
   data: z.array(
     z.object({
-      id: z.string().min(1),
+      id: z.string(),
     }),
   ),
 })
@@ -19,6 +24,7 @@ export interface ModelCatalogOptions {
   availableModels: string[]
   catalogUrl?: string
   catalogApiKey?: string
+  catalogPrefix?: string
   logger: Logger
   fetchImpl?: typeof fetch
   cacheTtlMs?: number
@@ -27,6 +33,7 @@ export interface ModelCatalogOptions {
 export function createModelCatalog(options: ModelCatalogOptions): ModelCatalog {
   const fetchImpl = options.fetchImpl ?? fetch
   const ttlMs = options.cacheTtlMs ?? 60_000
+  let pending: Promise<ModelCatalogDto> | undefined
   let cached: { at: number; catalog: ModelCatalogDto } | null = null
 
   async function load(): Promise<ModelCatalogDto> {
@@ -38,24 +45,31 @@ export function createModelCatalog(options: ModelCatalogOptions): ModelCatalog {
         }
         const response = await fetchImpl(options.catalogUrl, {
           headers,
+          redirect: 'error',
           signal: AbortSignal.timeout(5_000),
         })
         if (!response.ok) {
-          throw new Error(`HTTP ${response.status}`)
+          await response.body?.cancel().catch(() => {})
+          throw new Error('Catalog unavailable')
         }
-        const parsed = openAiModelsSchema.parse(await response.json())
-        const models: ModelInfo[] = parsed.data.map((model) => ({
-          id: model.id,
-          label: model.id,
-        }))
+        const json = await readBoundedText(response, 2 * 1024 * 1024)
+        const parsed = openAiModelsSchema.parse(JSON.parse(json))
+        const models: ModelInfo[] = parsed.data
+          .filter(
+            ({ id }) =>
+              modelIdSchema.safeParse(id).success &&
+              id.startsWith(options.catalogPrefix ?? '') &&
+              (!options.catalogApiKey || !id.includes(options.catalogApiKey)),
+          )
+          .map(({ id }) => ({ id, label: id }))
+        if (!models.length) throw new Error('No matching catalog models')
         return {
           models: withDefaultModel(models, options.defaultModel),
           source: 'catalog',
         }
-      } catch (error) {
-        options.logger.warn('model_catalog_unavailable', {
-          error: error instanceof Error ? error.message : String(error),
-        })
+      } catch {
+        // Fetch and validation errors can contain credentials and response data.
+        options.logger.warn('model_catalog_unavailable')
       }
     }
 
@@ -70,9 +84,15 @@ export function createModelCatalog(options: ModelCatalogOptions): ModelCatalog {
   return {
     async getCatalog() {
       if (cached && Date.now() - cached.at < ttlMs) return cached.catalog
-      const catalog = await load()
-      cached = { at: Date.now(), catalog }
-      return catalog
+      pending ??= load()
+        .then((catalog) => {
+          cached = { at: Date.now(), catalog }
+          return catalog
+        })
+        .finally(() => {
+          pending = undefined
+        })
+      return pending
     },
   }
 }

@@ -1,3 +1,14 @@
+import type { ReviewRunSummaryDto } from '@randbemerkung/core'
+
+export function formatModel({
+  model,
+  effectiveModel,
+}: Pick<ReviewRunSummaryDto, 'model' | 'effectiveModel'>): string {
+  return effectiveModel && effectiveModel !== model
+    ? `${model} → ${effectiveModel}`
+    : model
+}
+
 const dateTimeFormatter = new Intl.DateTimeFormat('en-GB', {
   year: 'numeric',
   month: 'short',

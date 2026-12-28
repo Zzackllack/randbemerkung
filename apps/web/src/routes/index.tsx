@@ -16,7 +16,7 @@ import {
 } from 'lucide-react'
 import { useState } from 'react'
 import { ModeBadge, RunStatusBadge, VerdictBadge } from '@/components/badges'
-import { formatDateTime } from '@/lib/format'
+import { formatDateTime, formatModel } from '@/lib/format'
 import { overviewQueryOptions } from '@/lib/queries'
 import { simulatePr } from '@/server/functions'
 
@@ -201,7 +201,7 @@ function OverviewPage() {
                       <span>·</span>
                       <span>{formatDateTime(run.createdAt)}</span>
                       <span>·</span>
-                      <span>{run.model}</span>
+                      <span>{formatModel(run)}</span>
                     </div>
                   </Link>
                 </li>

@@ -124,7 +124,12 @@ Key behaviours:
   and drained before new work.
 - **Model catalog.** The UI discovers models from an OpenAI-compatible
   `/v1/models` endpoint (`MODEL_CATALOG_URL`, e.g. the existing
-  `opencode-openai-bridge`), with env fallback.
+  `opencode-openai-bridge`), with env fallback. Use `MODEL_CATALOG_PREFIX=go-`
+  to show its Go namespace.
+- **[Model routing](docs/agent-runner.md#model-routing).** A private per-run
+  relay supports the existing proxy, direct OpenCode Go or an OpenAI-compatible
+  endpoint. Only an upstream 429 advances the configured fallback list.
+  The dashboard preserves both requested and effective models.
 
 ## Production setup
 
@@ -139,7 +144,9 @@ Key behaviours:
    refuses to start in production mode if required values are missing.
 3. **Deploy the dedicated Sysbox runner** following [docs/agent-runner.md](docs/agent-runner.md). Point
    `AGENT_RUNNER_URL` / `AGENT_RUNNER_TOKEN` at it over NetBird and keep the
-   workspace isolated from personal credentials.
+   workspace isolated from personal credentials. Configure the runner's
+   `RUNNER_MODEL_PROVIDER`, `RUNNER_MODEL_BASE_URL` and `RUNNER_MODEL_API_KEY`
+   there. The dashboard catalog settings alone cannot enable inference.
 4. **Deploy the backend** with `compose.yaml` (Coolify or Compose). Only
    `/webhooks/github` should be reachable from GitHub through your tunnel/relay;
    keep `/api/*` on NetBird/loopback. Set `REVIEWER_BIND_ADDRESS` to the
@@ -161,10 +168,13 @@ See [.env.example](.env.example). The important groups:
 
 - Shared: `REVIEWER_MODE` (`demo` | `production`), `DASHBOARD_API_TOKEN`,
   `DATABASE_PATH`, `DEFAULT_MODEL`, `REVIEW_CHECK_NAME`,
-  `MODEL_CATALOG_URL` / `MODEL_CATALOG_API_KEY`, `AVAILABLE_MODELS`.
+  `MODEL_CATALOG_URL` / `MODEL_CATALOG_API_KEY`, `MODEL_CATALOG_PREFIX`,
+  `AVAILABLE_MODELS`.
 - Reviewer production: `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY`,
   `GITHUB_WEBHOOK_SECRET`, `AGENT_RUNNER_URL`, `AGENT_RUNNER_TOKEN`,
   `AGENT_RUNNER_NAME`, `AGENT_TIMEOUT_MS`, `DASHBOARD_API_TOKEN` (≥16 chars).
+- [Sysbox runner settings](docs/agent-runner.md#deployment) belong in its own
+  secret store. Never pass the complete reviewer env to the runner.
 - Web: `REVIEWER_API_URL`, `REVIEWER_API_TOKEN`, `PORT`.
 
 ## Status and open decisions

@@ -45,6 +45,7 @@ async function main(): Promise<void> {
     defaultModel: config.defaultModel,
     availableModels: config.availableModels,
     catalogUrl: config.modelCatalogUrl,
+    catalogPrefix: config.modelCatalogPrefix,
     catalogApiKey: config.modelCatalogApiKey,
     logger,
   })

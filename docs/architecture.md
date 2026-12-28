@@ -48,13 +48,13 @@ gateway/runner.
 
 ## Data model
 
-| Table             | Purpose                                                                                                                                    |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `installations`   | GitHub App installation ID, account login/type, `allowed` flag (default false)                                                             |
-| `repositories`    | Repositories seen in webhook payloads, linked to an installation                                                                           |
-| `review_runs`     | One row per review attempt: repo/PR metadata, trigger, head/base SHA, status, model, verdict, summary, check/review IDs, error, timestamps |
-| `review_findings` | Findings per run: path, line/startLine, side, severity, body, and whether they were anchored inline                                        |
-| `settings`        | JSON-encoded `ReviewSettings` under key `review_settings`                                                                                  |
+| Table             | Purpose                                                                                                                                                             |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `installations`   | GitHub App installation ID, account login/type, `allowed` flag (default false)                                                                                      |
+| `repositories`    | Repositories seen in webhook payloads, linked to an installation                                                                                                    |
+| `review_runs`     | One row per review attempt: repo/PR metadata, trigger, head/base SHA, status, requested and effective models, verdict, summary, check/review IDs, error, timestamps |
+| `review_findings` | Findings per run: path, line/startLine, side, severity, body, and whether they were anchored inline                                                                 |
+| `settings`        | JSON-encoded `ReviewSettings` under key `review_settings`                                                                                                           |
 
 Run lifecycle:
 
@@ -102,7 +102,9 @@ path.
    2-minute refresh margin).
 3. Build the reviewer prompt (`packages/agent/src/prompt.ts`) and call the
    `AgentRunner` with repository/PR metadata, token, model, timeout and prompt.
-   The runner contract is documented in [agent-runner.md](agent-runner.md).
+   The [per-run relay](agent-runner.md#model-routing) enforces the model
+   route. Store the validated response header separately from the requested
+   model. Older runners and demo runs may omit it.
 4. Parse the returned value with `reviewResultSchema`. Invalid output is a
    failure, not an approval.
 5. Fetch PR files via `GitHubGateway.listPullRequestFiles` (up to 3000 files),

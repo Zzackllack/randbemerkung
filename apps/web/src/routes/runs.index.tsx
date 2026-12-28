@@ -14,7 +14,7 @@ import { ChevronDown, ChevronsUpDown, ChevronUp, Search, X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { z } from 'zod'
 import { RunStatusBadge, VerdictBadge } from '@/components/badges'
-import { formatDateTime } from '@/lib/format'
+import { formatDateTime, formatModel } from '@/lib/format'
 import { runsQueryOptions } from '@/lib/queries'
 
 const runsSearchSchema = z.object({
@@ -87,7 +87,9 @@ const columns: Array<ColumnDef<RunTableFeatures, ReviewRunSummaryDto>> = [
     header: () => 'Model',
     sortFn: 'alphanumeric',
     cell: ({ row }) => (
-      <span className="font-mono text-xs text-muted">{row.original.model}</span>
+      <span className="font-mono text-xs text-muted">
+        {formatModel(row.original)}
+      </span>
     ),
   },
   {
@@ -151,6 +153,7 @@ function RunsPage() {
         run.prAuthor,
         String(run.prNumber),
         run.model,
+        run.effectiveModel ?? '',
         run.trigger,
         run.verdict ?? '',
       ]

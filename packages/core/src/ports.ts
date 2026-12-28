@@ -35,6 +35,7 @@ export interface ReviewRun {
   verdict: ReviewVerdict | null
   summary: string | null
   model: string
+  effectiveModel: string | null
   checkName: string | null
   checkRunId: number | null
   checkConclusion: CheckConclusion | null
@@ -79,7 +80,7 @@ export interface CreateReviewRunInput {
 
 export interface RunPatch {
   status?: RunStatus
-  model?: string
+  effectiveModel?: string | null
   verdict?: ReviewVerdict | null
   summary?: string | null
   checkName?: string | null
@@ -255,7 +256,10 @@ export interface GitHubGateway {
 
 export interface AgentRunner {
   readonly name: string
-  run(input: AgentRunInput): Promise<ReviewResult>
+  run(
+    input: AgentRunInput,
+    onModel?: (model: string) => void,
+  ): Promise<ReviewResult>
 }
 
 export interface PolicySettings {

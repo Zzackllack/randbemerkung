@@ -80,13 +80,13 @@ pnpm --filter @randbemerkung/runner build
 On a host with `sysbox-runc` registered, inject these variables through the
 runtime secret store. Never supply the reviewer's full environment.
 
-| Setting | Meaning |
-| --- | --- |
-| `RUNNER_IMAGE` | Required trusted `agent-container` image. Pin a reviewed digest such as `ghcr.io/zzackllack/agent-container@sha256:…`. |
-| `AGENT_RUNNER_TOKEN` | Required dedicated random bearer secret shared with the reviewer, 16–512 printable non-space ASCII characters. |
-| `RUNNER_BIND_ADDRESS` | Host loopback by default. Use the private NetBird IP for a remote reviewer. |
-| `RUNNER_PORT` | Published port, default 8791. |
-| `RUNNER_MAX_TIMEOUT_MS` | Independent cap of 1,000–3,600,000 ms, default 600,000. |
+| Setting                 | Meaning                                                                                                                |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `RUNNER_IMAGE`          | Required trusted `agent-container` image. Pin a reviewed digest such as `ghcr.io/zzackllack/agent-container@sha256:…`. |
+| `AGENT_RUNNER_TOKEN`    | Required dedicated random bearer secret shared with the reviewer, 16–512 printable non-space ASCII characters.         |
+| `RUNNER_BIND_ADDRESS`   | Host loopback by default. Use the private NetBird IP for a remote reviewer.                                            |
+| `RUNNER_PORT`           | Published port, default 8791.                                                                                          |
+| `RUNNER_MAX_TIMEOUT_MS` | Independent cap of 1,000–3,600,000 ms, default 600,000.                                                                |
 
 ```sh
 docker compose -f compose.runner.yaml config --quiet
@@ -132,13 +132,13 @@ verdict, nonempty summary and explicit findings array.
 }
 ```
 
-| Status | Meaning |
-| --- | --- |
-| 400, 413, 415 | Invalid input, oversized body or unsupported media type |
-| 401 | Invalid bearer credential |
-| 409 | Duplicate active run ID |
-| 503 | Another review is active or the bridge is closing |
-| 502, 504 | Checkout, execution or result failure, or deadline exceeded |
+| Status        | Meaning                                                     |
+| ------------- | ----------------------------------------------------------- |
+| 400, 413, 415 | Invalid input, oversized body or unsupported media type     |
+| 401           | Invalid bearer credential                                   |
+| 409           | Duplicate active run ID                                     |
+| 503           | Another review is active or the bridge is closing           |
+| 502, 504      | Checkout, execution or result failure, or deadline exceeded |
 
 The reviewer rejects redirects, oversized responses and invalid results.
 Errors never include the HTTP body or the agent transcript. The reviewer
@@ -146,7 +146,45 @@ attempts a failure check on any error.
 
 ## Local verification
 
-`pnpm --filter @randbemerkung/runner test` uses local HTTP, subprocess and
-protocol fixtures. No review agent runs on the development machine.
-`pnpm dev` continues to use the standalone demo runner. Neither path proves
-a real Sysbox deployment, model call or GitHub review.
+`pnpm --filter @randbemerkung/runner test` includes a loopback smart-HTTP
+server backed by `git http-backend`. A divergent fixture proves that the
+credential helper works, that the exact head is checked out, that the diff
+excludes base-only changes and that a rejected token stops before execution.
+
+On a Linux development container with UID 1000, Docker Engine on
+`/var/run/docker.sock` and Compose, run the opt-in integration test.
+
+```sh
+pnpm --filter @randbemerkung/runner test:container
+```
+
+It renders the Compose project with dummy credentials, builds a networkless
+Node **test double** for OpenCode and runs the HTTP client, bridge, Git and
+Docker CLI end to end. The fixture checks its mount layout, effective user,
+environment, argv, stdin and Git metadata. It tests success, nonzero exit
+after valid-looking events and forced timeout. The image tag, workers and
+run directories are removed. The production binary has no fixture switch.
+
+### Proof still needed on the Sysbox host
+
+1. Confirm `docker info --format '{{json .Runtimes}}'` includes `sysbox-runc`.
+   Use the pinned image and a fresh Compose project. Inspect only the runtime
+   and mount names, avoiding any dump of container environment variables.
+
+   ```sh
+   runner_id=$(docker compose -f compose.runner.yaml ps -q runner)
+   docker inspect --format '{{.HostConfig.Runtime}} {{range .Mounts}}{{.Name}} {{.Destination}} {{end}}' "$runner_id"
+   docker compose -f compose.runner.yaml exec --user agent runner docker info --format '{{.ServerVersion}}'
+   ```
+
+2. Confirm the outer runtime is Sysbox, the Docker cache belongs to this
+   project and there is no shared user home, personal workspace or host
+   socket. Confirm that only the private reviewer can reach port 8791.
+3. Exercise a disposable allowlisted repository with a repository-scoped
+   App token and dedicated model route. During a run, inspect inner worker
+   mount **destinations** and user. Verify the only checkout is for this PR,
+   credentials are absent and both success and cancellation clean up. Record
+   the image digest, runtime versions and redacted results in the tracker.
+
+The local Docker fixture ran under `runc`. It demonstrates the worker
+contract only. A deployment on Sysbox and a real GitHub review remain open.

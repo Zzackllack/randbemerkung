@@ -48,9 +48,9 @@ The issue should only be closed once the live-verification items (especially **G
 - [ ] **C3** Full tool parity: shell, file read/write, MCP, web search/fetch, curl, Java, Python, pnpm/npm. — The worker reuses the full image. Shell, MCP and tool parity need a live test.
 - [ ] **C4** Can actually run commands and containers, not just produce text. — OpenCode CLI is wired. The agent has no daemon socket. Prove commands and design safe container tests before enabling them.
 - [ ] **C5** Reuse the existing image; bundle dependencies instead of building a new image per feature. — One bundled module targeting the existing image and a cached worker copy. Verify the digest and both launches in Sysbox.
-- [ ] **C6** Volumes isolated from personal credentials and private projects. — Dedicated Compose project and private tmpfs specified. Audit actual mounts and agent environment in Sysbox.
+- [ ] **C6** Volumes isolated from personal credentials and private projects. — The rendered Compose project and isolated Docker fixture passed mount and credential assertions. Audit the deployed Sysbox instance.
 - [ ] **C7** Decide shared config: Codex/OpenCode auth, MCP servers, `AGENTS.md` — share, copy, or keep separate. — The bridge keeps auth, MCP and instructions separate. Live configuration audit pending.
-- [ ] **C8** Clone/checkout the repo and diff inside the container. — Exact-commit fetch, detached checkout, HEAD verification and merge-base diff implemented. Verify on Sysbox.
+- [ ] **C8** Clone/checkout the repo and diff inside the container. — Real Git smart-HTTP fixture proved exact checkout and merge-base diff under test. Verify on Sysbox.
 - [ ] **C9** Internet access for docs and Context7 during review. — available in agent-container, but not wired or verified for review runs.
 
 ## D. Models and cost
@@ -110,7 +110,7 @@ The issue should only be closed once the live-verification items (especially **G
 ## Next steps (recommended order)
 
 1. [x] Implement the `agent-container` review-runner bridge from [docs/agent-runner.md](docs/agent-runner.md). — `apps/runner` bundles to one module. `pnpm verify` passed with 14 runner tests covering authenticated HTTP, bounded execution, cleanup and validated OpenCode events. Compose config validated. Live proof belongs to step 2.
-2. [ ] Run the bridge locally against a test double and then inside the real Sysbox `agent-container`; verify token isolation and no personal credentials/volumes.
+2. [ ] Run the bridge locally against a test double and then inside the real Sysbox `agent-container`. — Local `pnpm --filter @randbemerkung/runner test:container` passed with authenticated Git, HTTP, Docker, mount/credential checks, failure and timeout cleanup. The available Docker daemon lists only runc. Follow the [Sysbox proof checklist](docs/agent-runner.md#proof-still-needed-on-the-sysbox-host) on a dedicated host with the pinned image, a test installation and provider credentials.
 3. [ ] Create the real GitHub App (permissions, events, avatar, private key, webhook secret), configure production env, allowlist a test installation.
 4. [ ] Set up public webhook ingress (tunnel/relay) and deploy the backend stack; deploy the web stack separately behind Authentik/NetBird.
 5. [ ] Verify end-to-end on a real PR: inline comments, `APPROVE` and `REQUEST_CHANGES`, blocking check, fail-closed failure check; record proof for **G1**.

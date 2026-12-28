@@ -6,6 +6,7 @@
   "scripts": {
     "build": "tsdown",
     "typecheck": "tsc --noEmit",
+    "test:container": "sh test/run-container.sh",
     "test": "node --import tsx --test \"src/**/*.test.ts\""
   },
   "dependencies": {

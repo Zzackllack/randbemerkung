@@ -1,0 +1,59 @@
+import assert from 'node:assert/strict'
+import { it } from 'node:test'
+import type { CreateReviewRunInput } from '@randbemerkung/core'
+import { openDatabase } from './database'
+import { createReviewStore } from './store'
+
+const run: CreateReviewRunInput = {
+  id: 'first',
+  installationId: 42,
+  repoFullName: 'acme/widgets',
+  prNumber: 7,
+  prTitle: 'Change session handling',
+  prAuthor: 'dev',
+  headSha: 'head',
+  baseSha: 'base',
+  trigger: 'opened',
+  model: 'test',
+}
+
+it('reuses the latest recorded check only in the same installation, PR, head and name', async (t) => {
+  const opened = openDatabase(':memory:')
+  t.after(() => opened.close())
+  const store = createReviewStore(opened.db)
+  await store.createReviewRun(run)
+  const target = { ...run, checkName: 'Review' }
+  await store.updateReviewRun(run.id, { checkRunId: 98 })
+  assert.equal(
+    await store.findCheckRunId(target),
+    null,
+    'legacy checks have no verified name',
+  )
+  await store.updateReviewRun(run.id, { checkName: 'Review', status: 'failed' })
+  assert.equal(await store.findCheckRunId(target), 98)
+  for (const [index, other] of [
+    { installationId: 43 },
+    { repoFullName: 'other/widgets' },
+    { prNumber: 8 },
+    { headSha: 'another' },
+    { checkName: 'Another name' },
+  ].entries()) {
+    const input = { ...target, ...other, id: `other-${index}` }
+    await store.createReviewRun(input)
+    await store.updateReviewRun(input.id, {
+      checkName: input.checkName,
+      checkRunId: 200 + index,
+    })
+    assert.equal(await store.findCheckRunId(input), 200 + index)
+    assert.equal(await store.findCheckRunId(target), 98)
+  }
+  await store.createReviewRun({ ...run, id: 'retry' })
+  assert.equal(await store.findCheckRunId(target), 98)
+  await store.updateReviewRun('retry', { checkName: 'Review', checkRunId: 215 })
+  assert.equal(await store.findCheckRunId(target), 215)
+  assert.equal((await store.findLatestRunForHead(run))?.id, 'retry')
+  assert.equal(
+    (await store.findLatestRunForHead({ ...run, installationId: 43 }))?.id,
+    'other-0',
+  )
+})

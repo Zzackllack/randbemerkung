@@ -5,7 +5,6 @@ import {
   type AnchoredFinding,
   anchorFindings,
   buildUnanchoredSection,
-  type CreateCheckRunInput,
   type CreateReviewRunInput,
   checkConclusionForRun,
   evaluatePullRequestPolicy,
@@ -23,6 +22,7 @@ import {
   type ReviewSettings,
   type ReviewStore,
   type RunCounts,
+  type RunPatch,
   reviewEventForVerdict,
   reviewResultSchema,
   reviewSettingsSchema,
@@ -30,6 +30,7 @@ import {
 } from '@randbemerkung/core'
 import type { InstallationWebhookEvent } from '@randbemerkung/github'
 import { ZodError } from 'zod'
+import { ReviewCheck } from './check'
 import type { AppConfig } from './config'
 import {
   DEMO_INSTALLATION_ID,
@@ -199,6 +200,7 @@ export class ReviewService {
     }
 
     const existing = await this.store.findLatestRunForHead({
+      installationId: event.installationId,
       repoFullName: event.repository.fullName,
       prNumber: event.pullRequest.number,
       headSha: event.pullRequest.headSha,
@@ -248,11 +250,17 @@ export class ReviewService {
       error: null,
       reviewId: null,
       reviewUrl: null,
-      checkRunId: null,
       checkConclusion: null,
     })
 
+    const check = new ReviewCheck(
+      this.github,
+      this.store,
+      run,
+      settings.checkName,
+    )
     try {
+      await check.start()
       const installationToken = await this.github.getInstallationToken(
         run.installationId,
       )
@@ -328,26 +336,23 @@ export class ReviewService {
         })),
       })
 
-      const check = await this.github.createCheckRun({
-        installationId: run.installationId,
-        repoFullName: run.repoFullName,
-        headSha: run.headSha,
-        name: settings.checkName,
-        conclusion,
-        title: checkTitle(settings.checkName, result.verdict, settings),
-        summary: body,
-        externalId: run.id,
+      // Keep the published review visible even if the final check write fails.
+      await this.store.updateReviewRun(runId, {
+        reviewId: review.id,
+        reviewUrl: review.htmlUrl,
       })
+      const completedCheck = await check.finish(
+        conclusion,
+        checkTitle(check.name, result.verdict, settings),
+        body,
+      )
 
       const finished = await this.store.updateReviewRun(runId, {
         status: 'completed',
         verdict: result.verdict,
         summary: result.summary,
         model: run.model,
-        checkRunId: check.id,
-        checkConclusion: check.conclusion,
-        reviewId: review.id,
-        reviewUrl: review.htmlUrl,
+        ...completedCheck,
         finishedAt: this.timestamp(),
         error: null,
       })
@@ -372,20 +377,13 @@ export class ReviewService {
         error: message,
       })
 
-      let failureCheck: { id: number; conclusion: 'failure' } | null = null
+      let failureCheck: RunPatch = {}
       try {
-        const checkInput: CreateCheckRunInput = {
-          installationId: run.installationId,
-          repoFullName: run.repoFullName,
-          headSha: run.headSha,
-          name: settings.checkName,
-          conclusion: 'failure',
-          title: `${settings.checkName}: review did not complete`,
-          summary: `The review agent did not finish, so this check fails closed and the pull request is not approved.\n\nError: ${message}`,
-          externalId: run.id,
-        }
-        const check = await this.github.createCheckRun(checkInput)
-        failureCheck = { id: check.id, conclusion: 'failure' }
+        failureCheck = await check.finish(
+          'failure',
+          `${check.name}: review did not complete`,
+          `Review processing did not finish, so this check fails closed.\n\nError: ${message}`,
+        )
       } catch (checkError) {
         this.logger.error('review_failure_check_failed', {
           runId,
@@ -397,12 +395,7 @@ export class ReviewService {
         status: 'failed',
         error: message,
         finishedAt: this.timestamp(),
-        ...(failureCheck
-          ? {
-              checkRunId: failureCheck.id,
-              checkConclusion: failureCheck.conclusion,
-            }
-          : {}),
+        ...failureCheck,
       })
     }
   }

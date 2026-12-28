@@ -25,6 +25,7 @@ export const reviewRunSummarySchema = z.object({
   verdict: z.enum(['approve', 'request_changes', 'comment']).nullable(),
   summary: z.string().nullable(),
   model: z.string(),
+  checkName: z.string().nullable(),
   checkRunId: z.number().int().nullable(),
   checkConclusion: z.enum(['success', 'failure', 'neutral']).nullable(),
   reviewId: z.number().int().nullable(),

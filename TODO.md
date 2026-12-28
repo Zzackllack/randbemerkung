@@ -24,7 +24,7 @@ The issue should only be closed once the live-verification items (especially **G
 - [x] **A4** Cover every repo the App is installed on, with zero per-repo registration. — installation/repository records come from webhooks; no per-repo config.
 - [ ] **A5** Post a real GitHub review with inline comments, not one text blob. — `GitHubAppGateway.submitReview` implemented and tested with fakes/containers; not yet posted by a real App.
 - [ ] **A6** Submit Approve and Request changes, not comment-only. — verdict mapping implemented (`APPROVE` / `REQUEST_CHANGES`); not yet observed on GitHub.
-- [ ] **A7** Publish a visible status/check that can block merge. — check run creation implemented; not yet observed as blocking on a real PR.
+- [ ] **A7** Publish a visible status/check that can block merge. — In-progress and completed checks plus same-head PATCH updates are tested locally. Still needs required-check and merge-blocking proof on GitHub.
 - [ ] **A8** Behave like a human reviewer, not a bot dropping a comment. — review prompt and collaborative output exist; behaviour not evaluated.
 - [ ] **A9** Quality target: CodeRabbit / Macroscope / Greptile class. — not evaluated.
 - [x] **A10** Slash commands may exist, but cannot be the only path. — no slash commands in v1; automatic path is the primary path.
@@ -115,7 +115,7 @@ The issue should only be closed once the live-verification items (especially **G
 4. [ ] Set up public webhook ingress (tunnel/relay) and deploy the backend stack; deploy the web stack separately behind Authentik/NetBird.
 5. [ ] Verify end-to-end on a real PR: inline comments, `APPROVE` and `REQUEST_CHANGES`, blocking check, fail-closed failure check; record proof for **G1**.
 6. [ ] Wire `opencode-openai-bridge` / OpenCode Go model routing and add explicit 429/fallback handling (**D1–D3, D5, D7**).
-7. [ ] Implement review-thread reconciliation on synchronize (update/resolve stale findings, no duplicates) and check-run updates on the same head SHA.
+7. [ ] Implement review-thread reconciliation on synchronize (update/resolve stale findings, no duplicates) and check-run updates on the same head SHA. — The check lifecycle is implemented and tested with SQLite, the service and Octokit's fake HTTP transport. Thread reconciliation is pending.
 8. [ ] Publish container images and deploy via Coolify (separate frontend resource, `WEB_IMAGE`).
 9. [ ] Decide remaining open items: doc-only PR policy, write access/push fixes, shared agent config, per-repo model profiles, webhook ingress choice, Authentik details, white-label scope.
 10. [ ] Evaluate review quality on real PRs and iterate on the prompt/agent setup against the CodeRabbit-class target.

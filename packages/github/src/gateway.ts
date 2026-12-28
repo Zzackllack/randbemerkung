@@ -1,8 +1,7 @@
 import { createAppAuth } from '@octokit/auth-app'
 import { verify } from '@octokit/webhooks-methods'
 import type {
-  CreateCheckRunInput,
-  CreatedCheckRun,
+  CheckRunInput,
   GitHubGateway,
   GitHubPullRequestFile,
   GitHubToken,
@@ -10,12 +9,11 @@ import type {
   SubmittedReview,
 } from '@randbemerkung/core'
 import { Octokit } from 'octokit'
+import { publishCheck } from './checks'
 
 const MAX_FILE_PAGES = 30
 const TOKEN_REFRESH_MARGIN_MS = 2 * 60 * 1000
 const MAX_REVIEW_BODY = 60_000
-const MAX_CHECK_SUMMARY = 60_000
-const MAX_CHECK_TITLE = 200
 
 export interface GitHubAppGatewayOptions {
   appId: string | number
@@ -72,7 +70,8 @@ export class GitHubAppGateway implements GitHubGateway {
 
   private async client(installationId: number): Promise<Octokit> {
     const { token } = await this.getInstallationToken(installationId)
-    return new Octokit({ auth: token })
+    // A retried POST can publish a second review or check if the response was lost.
+    return new Octokit({ auth: token, retry: { enabled: false } })
   }
 
   async listPullRequestFiles(
@@ -134,26 +133,12 @@ export class GitHubAppGateway implements GitHubGateway {
     }
   }
 
-  async createCheckRun(input: CreateCheckRunInput): Promise<CreatedCheckRun> {
-    const { owner, repo } = splitRepository(input.repoFullName)
-    const client = await this.client(input.installationId)
-    const { data } = await client.rest.checks.create({
-      owner,
-      repo,
-      name: input.name,
-      head_sha: input.headSha,
-      status: 'completed',
-      conclusion: input.conclusion,
-      external_id: input.externalId,
-      output: {
-        title: input.title.slice(0, MAX_CHECK_TITLE),
-        summary: input.summary.slice(0, MAX_CHECK_SUMMARY),
-      },
-    })
-    return {
-      id: Number(data.id),
-      conclusion: input.conclusion,
-    }
+  async writeCheckRun(input: CheckRunInput) {
+    return publishCheck(
+      await this.client(input.installationId),
+      splitRepository(input.repoFullName),
+      input,
+    )
   }
 }
 

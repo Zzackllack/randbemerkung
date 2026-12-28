@@ -84,7 +84,8 @@ flowchart LR
   A --> F[Parse ReviewResult]
   F --> D[Anchor findings against PR diff]
   D --> REV[Submit GitHub review: APPROVE / REQUEST_CHANGES / COMMENT]
-  D --> CHK[Create check run: success / failure]
+  WK --> CHK[Open or reuse check run]
+  REV --> CHK
   REV --> Q
   CHK --> Q
   SUB[apps/web TanStack Start] -->|server functions + bearer token| API[/api/* dashboard API/]
@@ -104,12 +105,16 @@ Key behaviours:
   patches. Valid ones become inline comments; others are folded into the review
   body with their location and reason — nothing is dropped.
 - **Fail closed.** Runner errors, timeouts, invalid JSON/schema or GitHub posting
-  failures mark the run failed, never post an approval, and create a failing
-  check when possible.
+  failures mark the run failed and attempt a failing check. Invalid agent
+  output can never produce an approval. A final check API failure can occur
+  after GitHub has already accepted the review.
 - **Real verdict + blocking check.** Verdict maps to `APPROVE`,
   `REQUEST_CHANGES` or `COMMENT`; the check conclusion is exported as
   `check_conclusion`. Setting _Block merge on request-changes verdicts_ to off
   downgrades to `COMMENT` + passing check.
+- **Check updates.** The worker opens a check before invoking the runner and
+  concludes the same ID. Same-head retries reuse the recorded ID for that PR
+  and configured name.
 - **Restart recovery.** Runs left in `running` are reset to `queued` on startup
   and drained before new work.
 - **Model catalog.** The UI discovers models from an OpenAI-compatible

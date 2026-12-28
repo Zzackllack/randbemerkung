@@ -14,7 +14,7 @@ GitHub ──webhook──▶ apps/reviewer (Hono)
                        ├─▶ GitHubGateway (Octokit App auth; installation token cache)
                        ├─▶ AgentRunner (HTTP bridge in agent-container)
                        ├─▶ anchorFindings (core, pure)
-                       └─▶ submitReview + createCheckRun
+                       └─▶ submitReview + writeCheckRun
                        │
 apps/web (TanStack Start) ──server functions──▶ /api/* (bearer token)
 ```
@@ -66,7 +66,7 @@ queued ──▶ running ──▶ completed
 - On startup, `running` rows are reset to `queued` and all queued runs are
   enqueued. The queue is in-process and sequential; SQLite is the source of
   truth for state so a restart is safe.
-- A run is deduplicated by `(repo_full_name, pr_number, head_sha)`: if the latest
+- A run is deduplicated by `(installation_id, repo_full_name, pr_number, head_sha)`: if the latest
   run for that head is not `failed`, a repeated webhook delivery is ignored
   (`duplicate_head`). A failed run can be re-triggered by a new event or the
   manual Retry action.
@@ -94,7 +94,9 @@ path.
 
 ## Review execution
 
-1. Mark run `running`, clear previous result fields.
+1. Mark the run `running`. Start an `in_progress` check and persist its ID
+   and configured name before executing the agent. If GitHub cannot confirm
+   the open check, stop and attempt a failure check.
 2. Mint/reuse an installation token (`GitHubAppGateway` caches tokens with a
    2-minute refresh margin).
 3. Build the reviewer prompt (`packages/agent/src/prompt.ts`) and call the
@@ -114,9 +116,9 @@ path.
    - `request_changes` + block enabled → `REQUEST_CHANGES`, check `failure`
    - `request_changes` + block disabled → `COMMENT`, check `success`
    - `comment` → `COMMENT`, check `success`
-8. Submit the review (inline comments formatted with severity and title), then
-   create the check run with the configured `checkName`, title, and summary.
-9. Mark the run `completed` with review/check IDs and timestamps.
+8. Submit the review, persist its ID and URL, then finish the open check with
+   the verdict, title and summary.
+9. Mark the run `completed` with the final check state and timestamps.
 
 ### Fail-closed path
 
@@ -124,16 +126,26 @@ Any exception in steps 1–8, including timeouts, non-2xx bridge responses,
 schema errors, or GitHub API errors, is caught by `processRun`:
 
 - the error is stored on the run (`status = failed`, truncated error message);
-- a `failure` check run is attempted with the configured check name and a
-  summary stating the review did not complete;
+- the service attempts to conclude the same check with `failure`, creating a
+  failure check if there is no known ID,
 - if the failure check call also fails, the error is logged and the run still
   remains failed (`error` set). No approval is ever posted by the failure path.
 
-Known limitation (documented for follow-up): a check failure after a successful
-`APPROVE` review can leave an approval review next to a failing check; GitHub
-treats the failing check as blocking, and a future `in_progress` check update
-path would remove the race entirely. Also, a re-review on the same head SHA
-creates a new check run rather than updating the prior one.
+### Reusing checks
+
+The lookup key is installation, repository, PR number, head SHA and check
+name. SQLite looks past queued retries and attempts without a GitHub ID. A
+recovered run keeps the check name it started. New attempts use the current
+setting. Older rows predating the check-name migration do not establish an
+identity and cannot be reused safely.
+
+The [Checks API](https://docs.github.com/en/rest/checks/runs#update-a-check-run)
+receives a PATCH for an existing check, including when a failed attempt is
+retried. Only a 404 triggers replacement. The gateway checks the returned
+commit, name and state. A GitHub request and its SQLite write cannot be atomic.
+A lost create response may leave an orphaned check. A successful review can
+also precede a failed check update. Keep the check required in branch
+protection. The failure path records a published review ID when available.
 
 ## Security notes
 

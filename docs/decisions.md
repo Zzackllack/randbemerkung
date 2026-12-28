@@ -97,5 +97,5 @@ From the original issue, left open or requiring a later decision:
 6. Slash commands and manual trigger UI beyond Retry; out of MVP scope.
 7. Review quality evaluation on real PRs against CodeRabbit / Macroscope /
    Greptile class expectations.
-8. Updating existing check runs on re-review of the same head SHA instead of
-   creating a new one.
+8. Live proof that a required GitHub check transitions back to `in_progress`
+   on a same-head retry and that the final verdict blocks or permits merging.

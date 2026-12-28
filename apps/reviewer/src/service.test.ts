@@ -3,7 +3,7 @@ import { describe, it, type TestContext } from 'node:test'
 import type {
   AgentRunInput,
   AgentRunner,
-  CreateCheckRunInput,
+  CheckRunInput,
   GitHubGateway,
   GitHubPullRequestFile,
   ReviewResult,
@@ -45,7 +45,7 @@ const demoFiles: GitHubPullRequestFile[] = [
 class FakeGitHubGateway implements GitHubGateway {
   readonly name = 'fake-github'
   readonly reviews: SubmitReviewInput[] = []
-  readonly checks: CreateCheckRunInput[] = []
+  readonly checks: CheckRunInput[] = []
   files: GitHubPullRequestFile[] = demoFiles
 
   async verifyWebhook(): Promise<boolean> {
@@ -72,9 +72,9 @@ class FakeGitHubGateway implements GitHubGateway {
     }
   }
 
-  async createCheckRun(input: CreateCheckRunInput) {
+  async writeCheckRun(input: CheckRunInput) {
     this.checks.push(input)
-    return { id: 900 + this.checks.length, conclusion: input.conclusion }
+    return { id: input.checkRunId ?? 900 + this.checks.length }
   }
 }
 
@@ -348,9 +348,14 @@ describe('ReviewService processing', () => {
     assert.match(review?.body ?? '', /docs\/missing\.md/)
     assert.match(review?.body ?? '', /Line is not part of the diff/)
 
-    assert.equal(github.checks.length, 1)
+    assert.equal(github.checks.length, 2)
     assert.equal(github.checks[0]?.name, 'Randbemerkung')
-    assert.equal(github.checks[0]?.conclusion, 'failure')
+    assert.equal(github.checks[0]?.status, 'in_progress')
+    assert.equal(github.checks[0]?.checkRunId, null)
+    assert.equal(github.checks[1]?.status, 'completed')
+    assert.equal(github.checks[1]?.checkRunId, 901)
+    assert.equal(run.checkRunId, 901)
+    assert.equal(github.checks.at(-1)?.conclusion, 'failure')
 
     const detail = await service.getRun(outcome.runId)
     assert.equal(detail?.findings.length, 4)
@@ -381,9 +386,9 @@ describe('ReviewService processing', () => {
     assert.equal(run?.status, 'failed')
     assert.match(run?.error ?? '', /agent crashed/)
     assert.equal(github.reviews.length, 0)
-    assert.equal(github.checks.length, 1)
-    assert.equal(github.checks[0]?.conclusion, 'failure')
-    assert.match(github.checks[0]?.summary ?? '', /fails closed/)
+    assert.equal(github.checks.length, 2)
+    assert.equal(github.checks.at(-1)?.conclusion, 'failure')
+    assert.match(github.checks.at(-1)?.summary ?? '', /fails closed/)
     assert.equal(run?.checkConclusion, 'failure')
   })
 
@@ -400,7 +405,7 @@ describe('ReviewService processing', () => {
     assert.equal(run?.status, 'failed')
     assert.match(run?.error ?? '', /Invalid review result/)
     assert.equal(github.reviews.length, 0)
-    assert.equal(github.checks[0]?.conclusion, 'failure')
+    assert.equal(github.checks.at(-1)?.conclusion, 'failure')
   })
 
   it('downgrades request_changes to a non-blocking comment when configured', async (t) => {
@@ -420,13 +425,13 @@ describe('ReviewService processing', () => {
     const run = await service.processRun(outcome.runId)
     assert.equal(run?.status, 'completed')
     assert.equal(github.reviews[0]?.event, 'COMMENT')
-    assert.equal(github.checks[0]?.conclusion, 'success')
-    assert.match(github.checks[0]?.title ?? '', /changes suggested/)
+    assert.equal(github.checks.at(-1)?.conclusion, 'success')
+    assert.match(github.checks.at(-1)?.title ?? '', /changes suggested/)
   })
 
   it('retries a failed run as a new queued run', async (t) => {
     let fail = true
-    const { service } = createTestContext(t, () => {
+    const { service, github } = createTestContext(t, () => {
       if (fail) throw new Error('temporary failure')
       return {
         verdict: 'approve',
@@ -452,6 +457,94 @@ describe('ReviewService processing', () => {
 
     const original = await service.getRun(outcome.runId)
     assert.equal(original?.status, 'failed')
+    assert.equal(original?.checkRunId, retried?.checkRunId)
+    assert.deepEqual(
+      github.checks.map((check) => [
+        check.status,
+        check.checkRunId,
+        check.conclusion,
+      ]),
+      [
+        ['in_progress', null, undefined],
+        ['completed', 901, 'failure'],
+        ['in_progress', 901, undefined],
+        ['completed', 901, 'success'],
+      ],
+    )
+  })
+
+  it('uses the original check when recovering, then creates a new one for a renamed check', async (t) => {
+    const { service, store, github } = createTestContext(
+      t,
+      () => requestChangesResult,
+    )
+    await allowInstallation(service)
+    const outcome = await service.handlePullRequestEvent(makeEvent())
+    if (outcome.status !== 'queued') throw new Error('expected queued')
+    await store.updateReviewRun(outcome.runId, {
+      status: 'running',
+      checkRunId: 127,
+      checkName: 'Original',
+    })
+    await store.recoverRunningRuns()
+    await service.updateSettings({
+      ...(await service.getSettings()),
+      checkName: 'Renamed',
+    })
+    const recovered = await service.processRun(outcome.runId)
+    assert.equal(recovered?.checkRunId, 127)
+    assert.equal(recovered?.checkName, 'Original')
+    const retry = await service.createRetry(outcome.runId)
+    assert.ok(retry)
+    const completed = await service.processRun(retry.id)
+    assert.equal(completed?.checkName, 'Renamed')
+    assert.notEqual(completed?.checkRunId, 127)
+    assert.deepEqual(
+      github.checks.map((check) => check.checkRunId),
+      [127, 127, null, 903],
+    )
+  })
+
+  it('does not run the agent if opening the check fails', async (t) => {
+    const { service, github, runner } = createTestContext(
+      t,
+      () => requestChangesResult,
+    )
+    const write = github.writeCheckRun.bind(github)
+    github.writeCheckRun = async (input) => {
+      if (input.status === 'in_progress') throw new Error('no check permission')
+      return write(input)
+    }
+    await allowInstallation(service)
+    const outcome = await service.handlePullRequestEvent(makeEvent())
+    if (outcome.status !== 'queued') throw new Error('expected queued')
+    const run = await service.processRun(outcome.runId)
+    assert.equal(run?.status, 'failed')
+    assert.equal(run?.checkConclusion, 'failure')
+    assert.equal(runner.calls, 0)
+    assert.equal(github.reviews.length, 0)
+  })
+
+  it('retains the posted review and fails the same check if finalization fails', async (t) => {
+    const { service, github } = createTestContext(t, () => ({
+      verdict: 'approve',
+      summary: 'Reviewed.',
+      findings: [],
+    }))
+    const write = github.writeCheckRun.bind(github)
+    github.writeCheckRun = async (input) => {
+      if (input.conclusion === 'success') throw new Error('completion rejected')
+      return write(input)
+    }
+    await allowInstallation(service)
+    const outcome = await service.handlePullRequestEvent(makeEvent())
+    if (outcome.status !== 'queued') throw new Error('expected queued')
+    const run = await service.processRun(outcome.runId)
+    assert.equal(run?.status, 'failed')
+    assert.equal(run?.checkRunId, 901)
+    assert.equal(run?.reviewId, 701)
+    assert.equal(github.checks.at(-1)?.checkRunId, 901)
+    assert.equal(github.checks.at(-1)?.conclusion, 'failure')
   })
 
   it('resets interrupted running jobs back to queued on recovery', async (t) => {

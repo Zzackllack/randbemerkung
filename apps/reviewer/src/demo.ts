@@ -1,8 +1,7 @@
 import type {
   AgentRunInput,
   AgentRunner,
-  CreateCheckRunInput,
-  CreatedCheckRun,
+  CheckRunInput,
   GitHubGateway,
   GitHubPullRequestFile,
   GitHubToken,
@@ -100,12 +99,8 @@ export class DemoGitHubGateway implements GitHubGateway {
     }
   }
 
-  async createCheckRun(input: CreateCheckRunInput): Promise<CreatedCheckRun> {
-    this.checkCounter += 1
-    return {
-      id: this.checkCounter,
-      conclusion: input.conclusion,
-    }
+  async writeCheckRun(input: CheckRunInput) {
+    return { id: input.checkRunId ?? ++this.checkCounter }
   }
 }
 

@@ -49,6 +49,7 @@ export const reviewRuns = sqliteTable(
     verdict: text('verdict').$type<ReviewVerdict>(),
     summary: text('summary'),
     model: text('model').notNull(),
+    checkName: text('check_name'),
     checkRunId: integer('check_run_id'),
     checkConclusion: text('check_conclusion').$type<CheckConclusion>(),
     reviewId: integer('review_id'),

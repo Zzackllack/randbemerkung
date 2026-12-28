@@ -35,6 +35,7 @@ export interface ReviewRun {
   verdict: ReviewVerdict | null
   summary: string | null
   model: string
+  checkName: string | null
   checkRunId: number | null
   checkConclusion: CheckConclusion | null
   reviewId: number | null
@@ -81,6 +82,7 @@ export interface RunPatch {
   model?: string
   verdict?: ReviewVerdict | null
   summary?: string | null
+  checkName?: string | null
   checkRunId?: number | null
   checkConclusion?: CheckConclusion | null
   reviewId?: number | null
@@ -132,11 +134,10 @@ export interface ReviewStore {
   getReviewRun(id: string): Promise<ReviewRun | null>
   getReviewRunDetail(id: string): Promise<ReviewRunDetail | null>
   listReviewRuns(options?: { limit?: number }): Promise<ReviewRun[]>
-  findLatestRunForHead(input: {
-    repoFullName: string
-    prNumber: number
-    headSha: string
-  }): Promise<ReviewRun | null>
+  findLatestRunForHead(input: ReviewHead): Promise<ReviewRun | null>
+  findCheckRunId(
+    input: ReviewHead & { checkName: string },
+  ): Promise<number | null>
   updateReviewRun(id: string, patch: RunPatch): Promise<ReviewRun | null>
   replaceFindings(runId: string, findings: NewStoredFinding[]): Promise<void>
   recoverRunningRuns(): Promise<number>
@@ -185,21 +186,24 @@ export interface SubmittedReview {
   event: ReviewEvent
 }
 
-export interface CreateCheckRunInput {
+export type ReviewHead = Pick<
+  ReviewRun,
+  'installationId' | 'repoFullName' | 'prNumber' | 'headSha'
+>
+
+export type CheckRunInput = {
   installationId: number
   repoFullName: string
   headSha: string
   name: string
-  conclusion: CheckConclusion
+  checkRunId: number | null
   title: string
   summary: string
-  externalId?: string
-}
-
-export interface CreatedCheckRun {
-  id: number
-  conclusion: CheckConclusion
-}
+  externalId: string
+} & (
+  | { status: 'in_progress'; conclusion?: never }
+  | { status: 'completed'; conclusion: CheckConclusion }
+)
 
 export interface GitHubGateway {
   readonly name: string
@@ -211,7 +215,7 @@ export interface GitHubGateway {
     pullRequestNumber: number,
   ): Promise<GitHubPullRequestFile[]>
   submitReview(input: SubmitReviewInput): Promise<SubmittedReview>
-  createCheckRun(input: CreateCheckRunInput): Promise<CreatedCheckRun>
+  writeCheckRun(input: CheckRunInput): Promise<{ id: number }>
 }
 
 export interface AgentRunner {

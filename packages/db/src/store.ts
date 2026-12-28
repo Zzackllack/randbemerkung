@@ -2,6 +2,7 @@ import {
   type CreateReviewRunInput,
   type Installation,
   type NewStoredFinding,
+  type ReviewHead,
   type ReviewRun,
   type ReviewRunDetail,
   type ReviewSettings,
@@ -12,7 +13,7 @@ import {
   reviewSettingsSchema,
   type StoredFinding,
 } from '@randbemerkung/core'
-import { and, count, desc, eq } from 'drizzle-orm'
+import { and, count, desc, eq, isNotNull } from 'drizzle-orm'
 import type { AppDatabase } from './database'
 import {
   installations,
@@ -188,25 +189,34 @@ export class SqliteReviewStore implements ReviewStore {
       .map(mapRun)
   }
 
-  async findLatestRunForHead(input: {
-    repoFullName: string
-    prNumber: number
-    headSha: string
-  }): Promise<ReviewRun | null> {
+  async findLatestRunForHead(input: ReviewHead): Promise<ReviewRun | null> {
     const row = this.db
       .select()
       .from(reviewRuns)
+      .where(forHead(input))
+      .orderBy(desc(reviewRuns.sequence))
+      .get()
+    return row ? mapRun(row) : null
+  }
+
+  async findCheckRunId(
+    input: ReviewHead & { checkName: string },
+  ): Promise<number | null> {
+    // Look past the queued retry and failed attempts which never reached GitHub.
+    // Legacy rows without a recorded name cannot safely identify this check.
+    const row = this.db
+      .select({ id: reviewRuns.checkRunId })
+      .from(reviewRuns)
       .where(
         and(
-          eq(reviewRuns.repoFullName, input.repoFullName),
-          eq(reviewRuns.prNumber, input.prNumber),
-          eq(reviewRuns.headSha, input.headSha),
+          forHead(input),
+          eq(reviewRuns.checkName, input.checkName),
+          isNotNull(reviewRuns.checkRunId),
         ),
       )
       .orderBy(desc(reviewRuns.sequence))
-      .limit(1)
       .get()
-    return row ? mapRun(row) : null
+    return row?.id ?? null
   }
 
   async updateReviewRun(
@@ -337,6 +347,15 @@ export class SqliteReviewStore implements ReviewStore {
   }
 }
 
+function forHead(input: ReviewHead) {
+  return and(
+    eq(reviewRuns.installationId, input.installationId),
+    eq(reviewRuns.repoFullName, input.repoFullName),
+    eq(reviewRuns.prNumber, input.prNumber),
+    eq(reviewRuns.headSha, input.headSha),
+  )
+}
+
 function mapRun(row: typeof reviewRuns.$inferSelect): ReviewRun {
   return {
     id: row.id,
@@ -352,6 +371,7 @@ function mapRun(row: typeof reviewRuns.$inferSelect): ReviewRun {
     verdict: row.verdict,
     summary: row.summary,
     model: row.model,
+    checkName: row.checkName,
     checkRunId: row.checkRunId,
     checkConclusion: row.checkConclusion,
     reviewId: row.reviewId,

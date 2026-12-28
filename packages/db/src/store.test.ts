@@ -51,9 +51,10 @@ it('reuses the latest recorded check only in the same installation, PR, head and
   assert.equal(await store.findCheckRunId(target), 98)
   await store.updateReviewRun('retry', { checkName: 'Review', checkRunId: 215 })
   assert.equal(await store.findCheckRunId(target), 215)
-  assert.equal((await store.findLatestRunForHead(run))?.id, 'retry')
+  assert.equal((await store.findLatestRunForPullRequest(run))?.id, 'retry')
   assert.equal(
-    (await store.findLatestRunForHead({ ...run, installationId: 43 }))?.id,
+    (await store.findLatestRunForPullRequest({ ...run, installationId: 43 }))
+      ?.id,
     'other-0',
   )
 })

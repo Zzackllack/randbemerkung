@@ -6,8 +6,12 @@ import type {
   CheckRunInput,
   GitHubGateway,
   GitHubPullRequestFile,
+  PullRequestState,
+  ReviewHead,
   ReviewResult,
+  ReviewThread,
   SubmitReviewInput,
+  ThreadChange,
 } from '@randbemerkung/core'
 import { createReviewStore, openDatabase } from '@randbemerkung/db'
 import type { DemoConfig } from './config'
@@ -47,6 +51,9 @@ class FakeGitHubGateway implements GitHubGateway {
   readonly reviews: SubmitReviewInput[] = []
   readonly checks: CheckRunInput[] = []
   files: GitHubPullRequestFile[] = demoFiles
+  threads: ReviewThread[] = []
+  changes: ThreadChange[] = []
+  current: Partial<PullRequestState> = {}
 
   async verifyWebhook(): Promise<boolean> {
     return true
@@ -57,6 +64,27 @@ class FakeGitHubGateway implements GitHubGateway {
       token: 'installation-token',
       expiresAt: '2026-01-01T01:00:00.000Z',
     }
+  }
+
+  async getPullRequestState(target: ReviewHead): Promise<PullRequestState> {
+    return {
+      headSha: target.headSha,
+      closed: false,
+      draft: false,
+      fork: false,
+      authorType: 'User',
+      changedFiles: this.files.length,
+      ...this.current,
+    }
+  }
+
+  async listReviewThreads() {
+    return this.threads
+  }
+
+  async applyThreadChange(_target: ReviewHead, change: ThreadChange) {
+    this.changes.push(change)
+    return true
   }
 
   async listPullRequestFiles() {
@@ -309,6 +337,162 @@ describe('ReviewService ingestion', () => {
     assert.equal(installations.length, 1)
     assert.equal(installations[0]?.id, 77)
     assert.equal(installations[0]?.allowed, false)
+  })
+})
+
+async function push(service: ReviewService, headSha: string) {
+  const outcome = await service.handlePullRequestEvent(
+    makeEvent({
+      action: 'synchronize',
+      pullRequest: { ...makeEvent().pullRequest, headSha },
+    }),
+  )
+  assert.equal(outcome.status, 'queued')
+  return service.processRun(outcome.runId)
+}
+
+describe('reviewing a moving PR', () => {
+  const oneFinding = {
+    ...requestChangesResult,
+    findings: requestChangesResult.findings.slice(0, 1),
+  }
+  const clean: ReviewResult = {
+    verdict: 'approve',
+    summary: 'The issue is fixed.',
+    findings: [],
+  }
+
+  function publishedThread(github: FakeGitHubGateway): ReviewThread {
+    const comment = github.reviews[0]?.comments[0]
+    assert.ok(comment)
+    return {
+      ...comment,
+      id: 'thread-1',
+      commentId: 'comment-1',
+      line: null,
+      originalLine: comment.line,
+      outdated: true,
+      resolved: false,
+      hasReplies: false,
+      canResolve: true,
+      canUpdate: true,
+    }
+  }
+
+  it('reviews a restored head, skips resolved findings and reuses the original check', async (t) => {
+    const { service, github } = createTestContext(t, () => oneFinding)
+    await allowInstallation(service)
+    const first = await push(service, 'a')
+    github.threads = [{ ...publishedThread(github), resolved: true }]
+    const second = await push(service, 'b')
+    const restored = await push(service, 'a')
+    assert.notEqual(first?.checkRunId, second?.checkRunId)
+    assert.equal(first?.checkRunId, restored?.checkRunId)
+    assert.deepEqual(
+      github.reviews.map((review) => review.comments.length),
+      [1, 0, 0],
+    )
+    assert.equal(github.changes.length, 0)
+    assert.equal(
+      restored?.verdict,
+      'request_changes',
+      'resolution must not manufacture approval',
+    )
+  })
+
+  it('resolves stale comments only after submitting a complete current review', async (t) => {
+    let output = oneFinding
+    const { service, github } = createTestContext(t, () => output)
+    await allowInstallation(service)
+    await push(service, 'a')
+    const thread = publishedThread(github)
+    github.threads = [thread]
+    output = requestChangesResult
+    await push(service, 'b')
+    assert.equal(
+      github.changes.length,
+      0,
+      'unanchorable findings prevent resolution',
+    )
+    output = clean
+    github.current = { changedFiles: 5000 }
+    await push(service, 'c')
+    assert.equal(github.changes.length, 0, 'truncated files prevent resolution')
+    github.current = {}
+    const submit = github.submitReview.bind(github)
+    github.submitReview = async () => {
+      throw new Error('Review denied')
+    }
+    assert.equal((await push(service, 'd'))?.status, 'failed')
+    assert.equal(github.changes.length, 0)
+    github.submitReview = submit
+    assert.equal((await push(service, 'e'))?.status, 'completed')
+    assert.deepEqual(github.changes, [{ kind: 'resolve', thread }])
+  })
+
+  it('fails closed without posting if a push races review or the thread inventory fails', async (t) => {
+    const { service, github } = createTestContext(t, () => clean)
+    await allowInstallation(service)
+    github.listReviewThreads = async () => {
+      github.current = { headSha: 'new' }
+      return []
+    }
+    const changed = await push(service, 'a')
+    assert.equal(changed?.status, 'failed')
+    assert.equal(changed?.checkConclusion, 'failure')
+    assert.equal(github.reviews.length, 0)
+    github.current = {}
+    github.listReviewThreads = async () => {
+      throw new Error('Incomplete thread inventory')
+    }
+    assert.equal((await push(service, 'b'))?.status, 'failed')
+    assert.equal(github.reviews.length, 0)
+    assert.equal(github.changes.length, 0)
+  })
+
+  it('rechecks draft, closed, fork, bot, head and installation state before execution', async (t) => {
+    const { service, github, runner } = createTestContext(t, () => clean)
+    await allowInstallation(service)
+    for (const [index, change] of [
+      { draft: true },
+      { closed: true },
+      { fork: true },
+      { authorType: 'Bot' },
+      { headSha: 'different' },
+    ].entries()) {
+      github.current = change
+      assert.equal((await push(service, String(index)))?.status, 'failed')
+    }
+    github.current = {}
+    const queued = await service.handlePullRequestEvent(makeEvent())
+    assert.equal(queued.status, 'queued')
+    await service.setInstallationAllowed(42, false)
+    const writes = github.checks.length
+    assert.equal((await service.processRun(queued.runId))?.status, 'failed')
+    assert.equal(github.checks.length, writes)
+    assert.equal(runner.calls, 0)
+    assert.equal(github.reviews.length, 0)
+  })
+
+  it('does not republish a review saved immediately before a process restart', async (t) => {
+    const { service, github, runner, store } = createTestContext(t, () => clean)
+    await allowInstallation(service)
+    const queued = await service.handlePullRequestEvent(makeEvent())
+    assert.equal(queued.status, 'queued')
+    await store.updateReviewRun(queued.runId, {
+      status: 'running',
+      reviewId: 121,
+      checkRunId: 99,
+      checkName: 'Recovered',
+    })
+    await store.recoverRunningRuns()
+    const failed = await service.processRun(queued.runId)
+    assert.equal(failed?.status, 'failed')
+    assert.equal(failed?.reviewId, 121)
+    assert.equal(github.checks[0]?.checkRunId, 99)
+    assert.equal(github.checks[0]?.conclusion, 'failure')
+    assert.equal(github.reviews.length, 0)
+    assert.equal(runner.calls, 0)
   })
 })
 

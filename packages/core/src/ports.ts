@@ -134,7 +134,7 @@ export interface ReviewStore {
   getReviewRun(id: string): Promise<ReviewRun | null>
   getReviewRunDetail(id: string): Promise<ReviewRunDetail | null>
   listReviewRuns(options?: { limit?: number }): Promise<ReviewRun[]>
-  findLatestRunForHead(input: ReviewHead): Promise<ReviewRun | null>
+  findLatestRunForPullRequest(input: PullRequestKey): Promise<ReviewRun | null>
   findCheckRunId(
     input: ReviewHead & { checkName: string },
   ): Promise<number | null>
@@ -151,6 +151,7 @@ export interface ReviewStore {
 
 export interface GitHubPullRequestFile {
   filename: string
+  previousFilename?: string
   status: string
   patch?: string | null
   additions?: number
@@ -186,10 +187,12 @@ export interface SubmittedReview {
   event: ReviewEvent
 }
 
-export type ReviewHead = Pick<
+export type PullRequestKey = Pick<
   ReviewRun,
-  'installationId' | 'repoFullName' | 'prNumber' | 'headSha'
+  'installationId' | 'repoFullName' | 'prNumber'
 >
+
+export type ReviewHead = PullRequestKey & Pick<ReviewRun, 'headSha'>
 
 export type CheckRunInput = {
   installationId: number
@@ -205,10 +208,42 @@ export type CheckRunInput = {
   | { status: 'completed'; conclusion: CheckConclusion }
 )
 
+export interface PullRequestState {
+  headSha: string
+  closed: boolean
+  draft: boolean
+  fork: boolean
+  authorType: string
+  changedFiles: number
+}
+
+/** Root comment and current position observed together on GitHub. */
+export interface ReviewThread {
+  id: string
+  commentId: string
+  body: string
+  path: string
+  side: DiffSide
+  line: number | null
+  originalLine: number | null
+  outdated: boolean
+  resolved: boolean
+  hasReplies: boolean
+  canUpdate: boolean
+  canResolve: boolean
+}
+
+export type ThreadChange =
+  | { kind: 'update'; thread: ReviewThread; body: string }
+  | { kind: 'resolve'; thread: ReviewThread }
+
 export interface GitHubGateway {
   readonly name: string
   verifyWebhook(payload: string, signature: string): Promise<boolean>
   getInstallationToken(installationId: number): Promise<GitHubToken>
+  getPullRequestState(target: ReviewHead): Promise<PullRequestState>
+  listReviewThreads(target: ReviewHead): Promise<ReviewThread[]>
+  applyThreadChange(target: ReviewHead, change: ThreadChange): Promise<boolean>
   listPullRequestFiles(
     installationId: number,
     repoFullName: string,

@@ -131,6 +131,31 @@ describe('anchorFindings', () => {
     ])
   })
 
+  it('retains the anchor text and rejects ranges spanning separate hunks', () => {
+    const file = {
+      filename: 'renamed.ts',
+      previousFilename: 'old.ts',
+      status: 'renamed',
+      patch: '@@ -1 +1 @@\n before\n@@ -12 +12 @@\n+after',
+    }
+    const base = {
+      path: file.filename,
+      side: 'RIGHT' as const,
+      line: 12,
+      severity: 'major' as const,
+      body: 'check',
+    }
+    const [valid, invalid] = anchorFindings(
+      [file],
+      [base, { ...base, startLine: 1 }],
+    )
+    assert.ok(valid?.anchored)
+    assert.equal(valid.lineText, 'after')
+    assert.equal(valid.previousFilename, 'old.ts')
+    assert.ok(invalid && !invalid.anchored)
+    assert.equal(invalid.reason, 'range_crosses_hunks')
+  })
+
   it('drops a redundant startLine equal to line', () => {
     const [result] = anchorFindings(files, [
       {

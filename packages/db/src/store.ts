@@ -2,6 +2,7 @@ import {
   type CreateReviewRunInput,
   type Installation,
   type NewStoredFinding,
+  type PullRequestKey,
   type ReviewHead,
   type ReviewRun,
   type ReviewRunDetail,
@@ -189,11 +190,13 @@ export class SqliteReviewStore implements ReviewStore {
       .map(mapRun)
   }
 
-  async findLatestRunForHead(input: ReviewHead): Promise<ReviewRun | null> {
+  async findLatestRunForPullRequest(
+    input: PullRequestKey,
+  ): Promise<ReviewRun | null> {
     const row = this.db
       .select()
       .from(reviewRuns)
-      .where(forHead(input))
+      .where(forPullRequest(input))
       .orderBy(desc(reviewRuns.sequence))
       .get()
     return row ? mapRun(row) : null
@@ -209,7 +212,8 @@ export class SqliteReviewStore implements ReviewStore {
       .from(reviewRuns)
       .where(
         and(
-          forHead(input),
+          forPullRequest(input),
+          eq(reviewRuns.headSha, input.headSha),
           eq(reviewRuns.checkName, input.checkName),
           isNotNull(reviewRuns.checkRunId),
         ),
@@ -347,12 +351,11 @@ export class SqliteReviewStore implements ReviewStore {
   }
 }
 
-function forHead(input: ReviewHead) {
+function forPullRequest(input: PullRequestKey) {
   return and(
     eq(reviewRuns.installationId, input.installationId),
     eq(reviewRuns.repoFullName, input.repoFullName),
     eq(reviewRuns.prNumber, input.prNumber),
-    eq(reviewRuns.headSha, input.headSha),
   )
 }
 

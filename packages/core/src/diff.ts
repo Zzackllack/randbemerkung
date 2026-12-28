@@ -2,6 +2,7 @@ import type { ReviewFinding } from './review'
 
 export interface DiffFileLike {
   filename: string
+  previousFilename?: string
   status: string
   patch?: string | null
 }
@@ -14,6 +15,8 @@ export interface PatchLineSets {
 export interface AnchoredFinding {
   finding: ReviewFinding
   anchored: true
+  lineText: string
+  previousFilename?: string
 }
 
 export interface UnanchoredFinding {
@@ -33,12 +36,23 @@ const HUNK_HEADER = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/
 export function collectPatchLines(
   patch: string | null | undefined,
 ): PatchLineSets {
-  const left = new Set<number>()
-  const right = new Set<number>()
+  const { left, right } = indexPatch(patch)
+  return { left: new Set(left.keys()), right: new Set(right.keys()) }
+}
+
+interface PatchLine {
+  hunk: number
+  text: string
+}
+
+function indexPatch(patch: string | null | undefined) {
+  const left = new Map<number, PatchLine>()
+  const right = new Map<number, PatchLine>()
   if (!patch) return { left, right }
 
   let oldLine = 0
   let newLine = 0
+  let hunk = 0
   let inHunk = false
 
   for (const rawLine of patch.split('\n')) {
@@ -52,6 +66,7 @@ export function collectPatchLines(
       }
       oldLine = Number(match[1] ?? 0)
       newLine = Number(match[3] ?? 0)
+      hunk += 1
       inHunk = true
       continue
     }
@@ -60,16 +75,17 @@ export function collectPatchLines(
     if (line.startsWith('\\')) continue
     if (line === '') continue
 
+    const entry = { hunk, text: line.slice(1) }
     const marker = line[0]
     if (marker === '+') {
-      right.add(newLine)
+      right.set(newLine, entry)
       newLine += 1
     } else if (marker === '-') {
-      left.add(oldLine)
+      left.set(oldLine, entry)
       oldLine += 1
     } else if (marker === ' ') {
-      left.add(oldLine)
-      right.add(newLine)
+      left.set(oldLine, entry)
+      right.set(newLine, entry)
       oldLine += 1
       newLine += 1
     }
@@ -88,7 +104,7 @@ export function anchorFindings(
   findings: ReviewFinding[],
 ): AnchorResult[] {
   const filesByPath = new Map(files.map((file) => [file.filename, file]))
-  const lineCache = new Map<string, PatchLineSets>()
+  const lineCache = new Map<string, ReturnType<typeof indexPatch>>()
 
   return findings.map((finding): AnchorResult => {
     const file = filesByPath.get(finding.path)
@@ -104,12 +120,13 @@ export function anchorFindings(
 
     let lines = lineCache.get(file.filename)
     if (!lines) {
-      lines = collectPatchLines(file.patch)
+      lines = indexPatch(file.patch)
       lineCache.set(file.filename, lines)
     }
 
     const validLines = finding.side === 'LEFT' ? lines.left : lines.right
-    if (!validLines.has(finding.line)) {
+    const anchor = validLines.get(finding.line)
+    if (!anchor) {
       return { finding, anchored: false, reason: 'line_not_in_diff' }
     }
 
@@ -122,6 +139,8 @@ export function anchorFindings(
         startLine = undefined
       } else if (!validLines.has(startLine)) {
         return { finding, anchored: false, reason: 'start_line_not_in_diff' }
+      } else if (validLines.get(startLine)?.hunk !== anchor.hunk) {
+        return { finding, anchored: false, reason: 'range_crosses_hunks' }
       }
     }
 
@@ -131,7 +150,12 @@ export function anchorFindings(
     }
     if (startLine === undefined) delete normalized.startLine
 
-    return { finding: normalized, anchored: true }
+    return {
+      finding: normalized,
+      anchored: true,
+      lineText: anchor.text,
+      previousFilename: file.previousFilename,
+    }
   })
 }
 

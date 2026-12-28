@@ -5,11 +5,14 @@ import type {
   GitHubGateway,
   GitHubPullRequestFile,
   GitHubToken,
+  ReviewHead,
   SubmitReviewInput,
   SubmittedReview,
+  ThreadChange,
 } from '@randbemerkung/core'
 import { Octokit } from 'octokit'
 import { publishCheck } from './checks'
+import { applyThreadChange, getReviewState, getReviewThreads } from './threads'
 
 const MAX_FILE_PAGES = 30
 const TOKEN_REFRESH_MARGIN_MS = 2 * 60 * 1000
@@ -74,6 +77,30 @@ export class GitHubAppGateway implements GitHubGateway {
     return new Octokit({ auth: token, retry: { enabled: false } })
   }
 
+  async getPullRequestState(target: ReviewHead) {
+    return getReviewState(
+      await this.client(target.installationId),
+      splitRepository(target.repoFullName),
+      target.prNumber,
+    )
+  }
+
+  async listReviewThreads(target: ReviewHead) {
+    return getReviewThreads(
+      await this.client(target.installationId),
+      splitRepository(target.repoFullName),
+      target,
+    )
+  }
+
+  async applyThreadChange(target: ReviewHead, change: ThreadChange) {
+    return applyThreadChange(
+      await this.client(target.installationId),
+      target,
+      change,
+    )
+  }
+
   async listPullRequestFiles(
     installationId: number,
     repoFullName: string,
@@ -94,6 +121,7 @@ export class GitHubAppGateway implements GitHubGateway {
       for (const file of data) {
         files.push({
           filename: file.filename,
+          previousFilename: file.previous_filename,
           status: file.status,
           patch: file.patch ?? null,
           additions: file.additions,

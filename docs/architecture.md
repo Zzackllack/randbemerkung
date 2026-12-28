@@ -66,10 +66,10 @@ queued ──▶ running ──▶ completed
 - On startup, `running` rows are reset to `queued` and all queued runs are
   enqueued. The queue is in-process and sequential; SQLite is the source of
   truth for state so a restart is safe.
-- A run is deduplicated by `(installation_id, repo_full_name, pr_number, head_sha)`: if the latest
-  run for that head is not `failed`, a repeated webhook delivery is ignored
-  (`duplicate_head`). A failed run can be re-triggered by a new event or the
-  manual Retry action.
+- A run is deduplicated by the latest attempt for the installation, repo and PR.
+  Repeated delivery of its head SHA is ignored (`duplicate_head`) unless it
+  failed. A force-push back to an older SHA gets a fresh review because there
+  was an intervening head.
 - `ReviewService.createRetry` creates a new run with `trigger = manual`.
 
 ## Ingestion flow
@@ -94,7 +94,8 @@ path.
 
 ## Review execution
 
-1. Mark the run `running`. Start an `in_progress` check and persist its ID
+1. Mark the run `running`. Recheck the allowlist, current GitHub head and
+   review policy. Start an `in_progress` check and persist its ID
    and configured name before executing the agent. If GitHub cannot confirm
    the open check, stop and attempt a failure check.
 2. Mint/reuse an installation token (`GitHubAppGateway` caches tokens with a
@@ -116,9 +117,44 @@ path.
    - `request_changes` + block enabled → `REQUEST_CHANGES`, check `failure`
    - `request_changes` + block disabled → `COMMENT`, check `success`
    - `comment` → `COMMENT`, check `success`
-8. Submit the review, persist its ID and URL, then finish the open check with
-   the verdict, title and summary.
+8. Read the full thread inventory and recheck the head and policy. Submit
+   the review, persist its ID and URL, then apply eligible thread edits and
+   resolutions. Finish the open check with the verdict, title and summary.
 9. Mark the run `completed` with the final check state and timestamps.
+
+### Re-reviews and force-pushes
+
+The gateway reads [review threads](https://docs.github.com/en/graphql/reference/pulls#pullrequestreviewthread)
+with the installation identity. It checks the current head on every page
+and rejects missing or repeated pages and changes in the total thread count.
+Only a submitted root comment with `viewerDidAuthor` and the reviewer's
+trailing `review-finding:v1` marker can participate. An App reply to a human
+thread is insufficient. Legacy unmarked discussions stay untouched.
+
+The marker stores two digests of the normalized finding topic (title or body)
+and code at the anchor. It contains no token, raw source or line number.
+Paths and sides must match, allowing a rename identified by GitHub.
+For a live discussion, GitHub's current mapped line is authoritative.
+An outdated position can follow the same code to a unique new location.
+This is conservative matching, not semantic equivalence. A rewritten topic
+or ambiguous repeated code can produce a new comment.
+
+| Observed state                                         | Action after the new review succeeds                                                                |
+| ------------------------------------------------------ | --------------------------------------------------------------------------------------------------- |
+| Same location and topic                                | Reuse the thread. Edit a changed body only with permission and no replies.                          |
+| Resolved or minimized match                            | Suppress the repeat. Never reopen it or convert the agent verdict into approval.                    |
+| Outdated match on moved code                           | Anchor the replacement in the new review and resolve the unanswered obsolete thread when permitted. |
+| Outdated and absent from the review                    | Resolve only if unanswered, permitted and the review is complete.                                   |
+| Human thread, replies, missing marker or changed state | Leave the conversation alone.                                                                       |
+
+Automatic resolution requires a decisive verdict, the full changed-file count
+and no unanchorable findings. Before a mutation, the gateway reads the thread
+again to check ownership, head, body, location, permission and discussion
+state. GitHub has no atomic compare-and-set between this read and a mutation.
+A competing human action can still race it. If GitHub rejects the review, no
+thread mutation runs. A later mutation failure fails the check. On restart a
+run that already recorded a submitted review fails closed instead of posting
+it again. A new review requires an explicit retry or another eligible event.
 
 ### Fail-closed path
 

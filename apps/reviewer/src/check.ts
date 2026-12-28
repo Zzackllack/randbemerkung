@@ -20,7 +20,11 @@ export class ReviewCheck {
     this.name = run.checkName ?? checkName
   }
 
-  private target() {
+  private async target() {
+    this.id ??= await this.store.findCheckRunId({
+      ...this.run,
+      checkName: this.name,
+    })
     return {
       installationId: this.run.installationId,
       repoFullName: this.run.repoFullName,
@@ -32,12 +36,8 @@ export class ReviewCheck {
   }
 
   async start(): Promise<void> {
-    this.id ??= await this.store.findCheckRunId({
-      ...this.run,
-      checkName: this.name,
-    })
     const check = await this.github.writeCheckRun({
-      ...this.target(),
+      ...(await this.target()),
       status: 'in_progress',
       title: `${this.name}: reviewing`,
       summary: 'Review in progress.',
@@ -53,7 +53,7 @@ export class ReviewCheck {
 
   async finish(conclusion: CheckConclusion, title: string, summary: string) {
     const check = await this.github.writeCheckRun({
-      ...this.target(),
+      ...(await this.target()),
       status: 'completed',
       conclusion,
       title,

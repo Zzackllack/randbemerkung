@@ -112,6 +112,11 @@ Key behaviours:
   `REQUEST_CHANGES` or `COMMENT`; the check conclusion is exported as
   `check_conclusion`. Setting _Block merge on request-changes verdicts_ to off
   downgrades to `COMMENT` + passing check.
+- **Re-reviews** compare App-authored discussions with the current diff.
+  Existing findings stay on their threads, resolved matches stay resolved
+  and obsolete, unanswered threads can be retired after a complete review.
+  [Matching limits and race handling](docs/architecture.md#re-reviews-and-force-pushes)
+  are documented.
 - **Check updates.** The worker opens a check before invoking the runner and
   concludes the same ID. Same-head retries reuse the recorded ID for that PR
   and configured name.

@@ -5,7 +5,9 @@ import type {
   GitHubGateway,
   GitHubPullRequestFile,
   GitHubToken,
+  ReviewHead,
   ReviewResult,
+  ReviewThread,
   SubmitReviewInput,
   SubmittedReview,
 } from '@randbemerkung/core'
@@ -84,6 +86,25 @@ export class DemoGitHubGateway implements GitHubGateway {
       token: 'demo-installation-token',
       expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
     }
+  }
+
+  async getPullRequestState(target: ReviewHead) {
+    return {
+      headSha: target.headSha,
+      closed: false,
+      draft: false,
+      fork: false,
+      authorType: 'User',
+      changedFiles: DEMO_FILES.length,
+    }
+  }
+
+  async listReviewThreads(): Promise<ReviewThread[]> {
+    return []
+  }
+
+  async applyThreadChange(): Promise<boolean> {
+    return false
   }
 
   async listPullRequestFiles(): Promise<GitHubPullRequestFile[]> {

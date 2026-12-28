@@ -2,17 +2,12 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import { buildReviewInstructions } from '@randbemerkung/agent'
 import {
   type AgentRunner,
-  type AnchoredFinding,
-  anchorFindings,
-  buildUnanchoredSection,
   type CreateReviewRunInput,
   checkConclusionForRun,
   evaluatePullRequestPolicy,
-  formatFindingBody,
   type GitHubGateway,
   type IngestionOutcome,
   type Installation,
-  type NewStoredFinding,
   type OverviewDto,
   type PullRequestEvent,
   REVIEW_SETTINGS_DEFAULTS,
@@ -23,10 +18,8 @@ import {
   type ReviewStore,
   type RunCounts,
   type RunPatch,
-  reviewEventForVerdict,
   reviewResultSchema,
   reviewSettingsSchema,
-  type UnanchoredFinding,
 } from '@randbemerkung/core'
 import type { InstallationWebhookEvent } from '@randbemerkung/github'
 import { ZodError } from 'zod'
@@ -40,6 +33,7 @@ import {
 } from './demo'
 import type { Logger } from './logger'
 import type { ModelCatalog } from './models'
+import { ReviewPublication } from './publication'
 
 export interface ReviewServiceOptions {
   store: ReviewStore
@@ -199,13 +193,17 @@ export class ReviewService {
       return { status: 'ignored', reason: decision.reason }
     }
 
-    const existing = await this.store.findLatestRunForHead({
+    const existing = await this.store.findLatestRunForPullRequest({
       installationId: event.installationId,
       repoFullName: event.repository.fullName,
       prNumber: event.pullRequest.number,
-      headSha: event.pullRequest.headSha,
     })
-    if (existing && existing.status !== 'failed') {
+    // A force-push back to an older commit must reconcile the intervening
+    // review. A historical success on this SHA is not a duplicate delivery.
+    if (
+      existing?.headSha === event.pullRequest.headSha &&
+      existing.status !== 'failed'
+    ) {
       this.logger.info('pr_ingestion_deduplicated', {
         ...logBase,
         existingRunId: existing.id,
@@ -248,8 +246,6 @@ export class ReviewService {
       verdict: null,
       summary: null,
       error: null,
-      reviewId: null,
-      reviewUrl: null,
       checkConclusion: null,
     })
 
@@ -259,7 +255,18 @@ export class ReviewService {
       run,
       settings.checkName,
     )
+    const publication = new ReviewPublication(
+      this.github,
+      this.store,
+      run,
+      settings,
+    )
     try {
+      if (run.reviewId !== null)
+        throw new Error(
+          'Interrupted after posting a review. Retry explicitly to review again.',
+        )
+      await publication.requireCurrent()
       await check.start()
       const installationToken = await this.github.getInstallationToken(
         run.installationId,
@@ -293,58 +300,15 @@ export class ReviewService {
       })
       const result = reviewResultSchema.parse(rawResult)
 
-      const files = await this.github.listPullRequestFiles(
-        run.installationId,
-        run.repoFullName,
-        run.prNumber,
-      )
-      const anchoredResults = anchorFindings(files, result.findings)
-      const anchored = anchoredResults.filter(
-        (entry): entry is AnchoredFinding => entry.anchored,
-      )
-      const unanchored = anchoredResults.filter(
-        (entry): entry is UnanchoredFinding => !entry.anchored,
-      )
-
-      await this.store.replaceFindings(runId, toStoredFindings(anchoredResults))
-
-      const reviewEvent = reviewEventForVerdict(
-        result.verdict,
-        settings.blockOnRequestChanges,
-      )
+      const published = await publication.publish(result)
       const conclusion = checkConclusionForRun(
         result.verdict,
         settings.blockOnRequestChanges,
       )
-      const body = composeReviewBody(result, unanchored)
-
-      const review = await this.github.submitReview({
-        installationId: run.installationId,
-        repoFullName: run.repoFullName,
-        pullRequestNumber: run.prNumber,
-        headSha: run.headSha,
-        body,
-        event: reviewEvent,
-        comments: anchored.map(({ finding }) => ({
-          path: finding.path,
-          line: finding.line,
-          ...(finding.startLine !== undefined
-            ? { startLine: finding.startLine }
-            : {}),
-          side: finding.side,
-          body: formatFindingBody(finding),
-        })),
-      })
-
-      // Keep the published review visible even if the final check write fails.
-      await this.store.updateReviewRun(runId, {
-        reviewId: review.id,
-        reviewUrl: review.htmlUrl,
-      })
       const completedCheck = await check.finish(
         conclusion,
         checkTitle(check.name, result.verdict, settings),
-        body,
+        published.body,
       )
 
       const finished = await this.store.updateReviewRun(runId, {
@@ -362,10 +326,12 @@ export class ReviewService {
         repo: run.repoFullName,
         pr: run.prNumber,
         verdict: result.verdict,
-        reviewEvent,
+        reviewEvent: published.event,
         checkConclusion: conclusion,
         findings: result.findings.length,
-        unanchoredFindings: unanchored.length,
+        unanchoredFindings: published.unanchored,
+        threadChanges: published.changes,
+        suppressedComments: published.suppressed,
       })
       return finished
     } catch (error) {
@@ -379,11 +345,12 @@ export class ReviewService {
 
       let failureCheck: RunPatch = {}
       try {
-        failureCheck = await check.finish(
-          'failure',
-          `${check.name}: review did not complete`,
-          `Review processing did not finish, so this check fails closed.\n\nError: ${message}`,
-        )
+        if (await publication.allowed())
+          failureCheck = await check.finish(
+            'failure',
+            `${check.name}: review did not complete`,
+            `Review processing did not finish, so this check fails closed.\n\nError: ${message}`,
+          )
       } catch (checkError) {
         this.logger.error('review_failure_check_failed', {
           runId,
@@ -521,34 +488,6 @@ export class ReviewService {
     }
     return this.handlePullRequestEvent(event)
   }
-}
-
-function toStoredFindings(
-  entries: Array<AnchoredFinding | UnanchoredFinding>,
-): NewStoredFinding[] {
-  return entries.map((entry) => ({
-    path: entry.finding.path,
-    line: entry.finding.line,
-    startLine: entry.finding.startLine ?? null,
-    side: entry.finding.side,
-    severity: entry.finding.severity,
-    title: entry.finding.title ?? null,
-    body: entry.finding.body,
-    anchored: entry.anchored,
-  }))
-}
-
-function composeReviewBody(
-  result: ReviewResult,
-  unanchored: UnanchoredFinding[],
-): string {
-  const verdict =
-    result.verdict === 'approve'
-      ? 'Approve'
-      : result.verdict === 'request_changes'
-        ? 'Request changes'
-        : 'Comment'
-  return `**${verdict}**\n\n${result.summary}${buildUnanchoredSection(unanchored)}`
 }
 
 function checkTitle(

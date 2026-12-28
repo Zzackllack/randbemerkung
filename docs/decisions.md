@@ -38,9 +38,10 @@ requirements source is [Configs issue #172](https://github.com/Zzackllack/Config
   the GitHub App itself.
 - **Review scope:** review-only; the agent is instructed not to push. Write
   access / fix commits remain an open decision.
-- **Deduplication:** by repo + PR + head SHA; repeated deliveries or reopens
-  with the same head are ignored unless the last attempt failed; manual retry
-  creates a fresh run with `trigger = manual`.
+- **Deduplication** compares the latest head for each installation, repo and
+  PR. A repeated delivery after failure or a force-push back to an earlier
+  commit can run again. See [thread matching and recovery](architecture.md#re-reviews-and-force-pushes)
+  for how resolved findings and human replies are protected.
 
 ## Runtime
 

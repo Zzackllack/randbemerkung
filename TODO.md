@@ -14,7 +14,7 @@ The issue should only be closed once the live-verification items (especially **G
 - Scaffold, domain pipeline, fail-closed behaviour, dashboard, demo mode, SQLite store, GitHub App gateway client, agent-runner client and both compose stacks are in place.
 - **Not yet proven:** any real GitHub App webhook/review/check flow on a real PR.
 - The [review-runner bridge](docs/agent-runner.md) builds as one module. HTTP and subprocess tests pass locally. Sysbox, model and GitHub App verification remain open.
-- **Not started:** SSO/Authentik, public webhook ingress, published images/Coolify deploy, live model routing, comment lifecycle across force-pushes, review-quality evaluation.
+- **Not started:** SSO/Authentik, public webhook ingress, published images/Coolify deploy, live model routing, review-quality evaluation.
 
 ## A. Review behavior
 
@@ -103,8 +103,8 @@ The issue should only be closed once the live-verification items (especially **G
 - [x] Token broker minting installation tokens from the App key.
 - [ ] One agent run in `agent-container` with the diff and repo. — Implementation ready for runtime tests. No real review yet.
 - [ ] Review poster: inline comments anchored to diff lines, `APPROVE` / `REQUEST_CHANGES`, and a check run on the head SHA. — implemented and unit/container tested, not yet live on a real PR.
-- [ ] Anchoring inline comments across force-pushes. — new head SHAs are reviewed and findings are anchored against the new diff; old review threads are not reconciled or resolved.
-- [ ] Re-reviewing on synchronize without duplicates or resurrecting resolved findings. — same-head dedupe and manual retry exist; resolved-finding tracking across pushes is not implemented.
+- [x] Anchoring inline comments across force-pushes. — Current diff, renamed files, moved anchors, A → B → A pushes and outdated App-owned threads exercised locally. Live GitHub behavior is still part of G1.
+- [x] Re-reviewing on synchronize without duplicates or resurrecting resolved findings. — Matching App discussions are reused or suppressed. [Matching limits](docs/architecture.md#re-reviews-and-force-pushes) include rewritten titles and ambiguous repeated code. Live proof remains open.
 - [x] Failing closed when the review did not complete. — tested for runner errors and schema errors; failure check is attempted.
 
 ## Next steps (recommended order)
@@ -115,7 +115,7 @@ The issue should only be closed once the live-verification items (especially **G
 4. [ ] Set up public webhook ingress (tunnel/relay) and deploy the backend stack; deploy the web stack separately behind Authentik/NetBird.
 5. [ ] Verify end-to-end on a real PR: inline comments, `APPROVE` and `REQUEST_CHANGES`, blocking check, fail-closed failure check; record proof for **G1**.
 6. [ ] Wire `opencode-openai-bridge` / OpenCode Go model routing and add explicit 429/fallback handling (**D1–D3, D5, D7**).
-7. [ ] Implement review-thread reconciliation on synchronize (update/resolve stale findings, no duplicates) and check-run updates on the same head SHA. — The check lifecycle is implemented and tested with SQLite, the service and Octokit's fake HTTP transport. Thread reconciliation is pending.
+7. [x] Implement review-thread reconciliation on synchronize and same-head check updates. — SQLite retry and recovery tests, force-push and resolution fixtures, Octokit HTTP simulations and offline GitHub GraphQL schema validation pass. Verify the App viewer, live thread behavior and check transitions under step 5.
 8. [ ] Publish container images and deploy via Coolify (separate frontend resource, `WEB_IMAGE`).
 9. [ ] Decide remaining open items: doc-only PR policy, write access/push fixes, shared agent config, per-repo model profiles, webhook ingress choice, Authentik details, white-label scope.
 10. [ ] Evaluate review quality on real PRs and iterate on the prompt/agent setup against the CodeRabbit-class target.

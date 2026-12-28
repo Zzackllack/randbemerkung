@@ -1,0 +1,182 @@
+import assert from 'node:assert/strict'
+import { mkdtemp, readdir, rm, stat } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { it, type TestContext } from 'node:test'
+import { type Command, runCommand } from './command'
+import { createExecutor } from './execution'
+import { config, input, result, transcript } from './fixtures'
+
+async function workspaceRoot(t: TestContext) {
+  const root = await mkdtemp(join(tmpdir(), 'runner-test-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  return root
+}
+
+const image = 'agent-container:test'
+
+it('separates checkout credentials from the per-run worker and cleans up', async (t) => {
+  const root = await workspaceRoot(t)
+  const calls: Parameters<Command>[] = []
+  const workspaces = new Set<string>()
+  const command: Command = async (file, args, options) => {
+    calls.push([file, args, options])
+    if (args[0] === 'start') {
+      const [path] = await readdir(root)
+      assert.ok(path)
+      const workspace = join(root, path)
+      assert.equal((await stat(workspace)).mode & 0o777, 0o700)
+      workspaces.add(workspace)
+      return transcript()
+    }
+    if (args[0] === 'rev-parse') return input.pullRequest.headSha
+    return ''
+  }
+  const execute = createExecutor(image, root, command)
+  for (let i = 0; i < 2; i++) {
+    assert.deepEqual(await execute(input, new AbortController().signal), result)
+    assert.deepEqual(await readdir(root), [])
+  }
+  assert.equal(workspaces.size, 2)
+  assert.equal(calls.filter(([, args]) => args.includes('fetch')).length, 2)
+  for (const [file, args, options] of calls) {
+    assert.ok(!JSON.stringify(args).includes(input.installationToken))
+    assert.ok(!JSON.stringify(options).includes(config.token))
+    assert.ok(!options.stdin?.includes(input.installationToken))
+    assert.equal(
+      options.env.GIT_INSTALLATION_TOKEN,
+      args.includes('fetch') ? input.installationToken : undefined,
+    )
+    for (const name of [
+      'GH_TOKEN',
+      'GITHUB_TOKEN',
+      'SSH_AUTH_SOCK',
+      'AGENT_RUNNER_TOKEN',
+      'GITHUB_APP_PRIVATE_KEY',
+    ]) {
+      assert.equal(options.env[name], undefined)
+    }
+    if (file === '/usr/bin/git') {
+      assert.equal(options.env.GIT_TERMINAL_PROMPT, '0')
+      assert.equal(options.env.GIT_ALLOW_PROTOCOL, 'https')
+      assert.equal(options.env.GIT_CONFIG_GLOBAL, '/dev/null')
+      if (args.includes('fetch')) {
+        assert.ok(args.includes('http.followRedirects=false'))
+        assert.deepEqual(args.slice(-3), [
+          input.repository.cloneUrl,
+          input.pullRequest.baseSha,
+          input.pullRequest.headSha,
+        ])
+      }
+      continue
+    }
+    assert.equal(file, '/usr/bin/docker')
+    if (args[0] === 'create') {
+      assert.ok(args.includes('--read-only'))
+      assert.ok(args.includes('--security-opt=no-new-privileges'))
+      assert.ok(args.includes('--cap-drop=ALL'))
+      assert.ok(args.includes('OPENCODE_DISABLE_PROJECT_CONFIG=true'))
+      assert.ok(!args.join(' ').includes('docker.sock'))
+      assert.deepEqual(args.slice(-6), [
+        image,
+        'run',
+        '--format',
+        'json',
+        '--model',
+        input.model,
+      ])
+      assert.equal(args.filter((x) => x === '--mount').length, 1)
+    } else if (args[0] === 'start') {
+      assert.match(options.stdin ?? '', /Review the complete diff/)
+      assert.match(options.stdin ?? '', /change\.patch/)
+    } else {
+      assert.deepEqual(args.slice(0, 3), ['rm', '--force', '--volumes'])
+    }
+  }
+})
+
+it('removes partial checkouts and kills the container even after cancellation', async (t) => {
+  const root = await workspaceRoot(t)
+  for (const failure of [
+    'fetch',
+    'rev-parse',
+    'create',
+    'start',
+    'abort',
+    'parse',
+    'rm',
+  ]) {
+    const controller = new AbortController()
+    const actions: string[] = []
+    const command: Command = async (_file, args, { signal }) => {
+      const action = args.includes('fetch') ? 'fetch' : args[0]
+      assert.ok(action)
+      actions.push(action)
+      if (action === 'rm') assert.equal(signal.aborted, false)
+      if (action === 'rev-parse')
+        return failure === 'rev-parse' ? 'wrong' : input.pullRequest.headSha
+      if (action === failure) throw new Error('test failure')
+      if (action === 'start') {
+        if (failure === 'abort') {
+          controller.abort()
+          signal.throwIfAborted()
+        }
+        return failure === 'parse' ? 'invalid' : transcript()
+      }
+      return ''
+    }
+    await assert.rejects(
+      createExecutor(image, root, command)(input, controller.signal),
+    )
+    if (failure === 'fetch' || failure === 'rev-parse')
+      assert.ok(!actions.includes('create'))
+    else assert.equal(actions.at(-1), 'rm')
+    assert.deepEqual(await readdir(root), [])
+  }
+})
+
+it('runs a bounded process with explicit env, pipes stdin and never echoes diagnostics', async () => {
+  const opts = {
+    cwd: '/',
+    signal: AbortSignal.timeout(3000),
+    env: { SAFE: 'ok' },
+    stdin: 'test input',
+  }
+  const echo =
+    'process.stdin.pipe(process.stdout); process.stderr.write("hidden")'
+  assert.equal(
+    await runCommand(process.execPath, ['-e', echo], opts),
+    'test input',
+  )
+  const env = await runCommand(
+    process.execPath,
+    ['-e', 'console.log(JSON.stringify(process.env))'],
+    opts,
+  )
+  assert.deepEqual(JSON.parse(env), opts.env)
+  for (const [cmd, args] of [
+    ['/missing/runner-binary', []],
+    [process.execPath, ['-e', 'console.error("secret"); process.exit(1)']],
+    [process.execPath, ['-e', 'console.log("x".repeat(100))']],
+  ] as const) {
+    await assert.rejects(
+      runCommand(cmd, [...args], { ...opts, maxOutputBytes: 10 }),
+      { message: 'Runner subprocess failed' },
+    )
+  }
+})
+
+it('terminates the whole child process group at the deadline', {
+  timeout: 3000,
+}, async () => {
+  const script = `require('node:child_process').spawn(process.execPath, ['-e','setTimeout(()=>{},10000)'],{stdio:'inherit'});setTimeout(()=>{},10000)`
+  // An orphaned grandchild holding the pipe open would delay close by 10s.
+  await assert.rejects(
+    runCommand(process.execPath, ['-e', script], {
+      cwd: '/',
+      env: {},
+      signal: AbortSignal.timeout(200),
+    }),
+    /Runner subprocess failed/,
+  )
+})

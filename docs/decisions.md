@@ -47,7 +47,11 @@ requirements source is [Configs issue #172](https://github.com/Zzackllack/Config
 - **Reviewer and agent are separated by an HTTP bridge contract**
   (`docs/agent-runner.md`). The reviewer never gets Docker socket access or a
   toolchain; the agent runs in `agent-container`. `HttpAgentRunner` implements
-  the client side; the bridge itself is the next implementation step.
+  the client side; the TypeScript bridge runs in a separate Sysbox workspace. Each
+  checkout is mounted into a disposable worker on its internal Docker daemon.
+  The second cached image costs disk space and gives each run a fresh process
+  namespace, filesystem and home. The worker receives no Docker socket or
+  personal auth, MCP configuration or instruction files.
 - **Agent output is untrusted JSON** validated with `reviewResultSchema`;
   invalid output fails closed and produces a failure check instead of an
   approval.
@@ -84,8 +88,8 @@ From the original issue, left open or requiring a later decision:
 
 1. Public webhook ingress: Cloudflare Tunnel vs small relay VPS (GitHub
    Actions trigger was not chosen because A2 requires webhooks).
-2. Implementing the bridge inside `agent-container` and choosing its language.
-3. Shared config policy for Codex/OpenCode auth, MCP servers, `AGENTS.md`.
+2. Verifying the bridge on Sysbox with the published image digest.
+3. Providing trusted review-only MCP tools without personal credentials.
 4. Whether the agent may ever push fixes; current implementation is
    review-only.
 5. Authentik forward-auth integration details and whether local admin login is

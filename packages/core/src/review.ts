@@ -37,10 +37,10 @@ export const reviewFindingSchema = z.object({
 export type ReviewFinding = z.infer<typeof reviewFindingSchema>
 
 /** Output contract a review agent must satisfy. Treat it as untrusted input. */
-export const reviewResultSchema = z.object({
+export const reviewResultSchema = z.strictObject({
   verdict: reviewVerdictSchema,
   summary: z.string().trim().min(1).max(20_000),
-  findings: z.array(reviewFindingSchema).max(50).default([]),
+  findings: z.array(reviewFindingSchema).max(50),
 })
 export type ReviewResult = z.infer<typeof reviewResultSchema>
 

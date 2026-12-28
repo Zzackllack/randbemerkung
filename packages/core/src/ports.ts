@@ -1,3 +1,4 @@
+import type { AgentRunInput } from './agent'
 import type { PullRequestEvent, PullRequestPolicyInput } from './events'
 import type {
   CheckConclusion,
@@ -211,25 +212,6 @@ export interface GitHubGateway {
   ): Promise<GitHubPullRequestFile[]>
   submitReview(input: SubmitReviewInput): Promise<SubmittedReview>
   createCheckRun(input: CreateCheckRunInput): Promise<CreatedCheckRun>
-}
-
-export interface AgentRunInput {
-  runId: string
-  model: string
-  repository: {
-    fullName: string
-    cloneUrl: string
-  }
-  pullRequest: {
-    number: number
-    title: string
-    author: string
-    baseSha: string
-    headSha: string
-  }
-  installationToken: string
-  instructions: string
-  timeoutMs: number
 }
 
 export interface AgentRunner {

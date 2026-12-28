@@ -13,7 +13,7 @@ The issue should only be closed once the live-verification items (especially **G
 
 - Scaffold, domain pipeline, fail-closed behaviour, dashboard, demo mode, SQLite store, GitHub App gateway client, agent-runner client and both compose stacks are in place.
 - **Not yet proven:** any real GitHub App webhook/review/check flow on a real PR.
-- **Missing blocker:** the review-runner bridge inside `agent-container` (contract in [docs/agent-runner.md](docs/agent-runner.md)).
+- The [review-runner bridge](docs/agent-runner.md) builds as one module. HTTP and subprocess tests pass locally. Sysbox, model and GitHub App verification remain open.
 - **Not started:** SSO/Authentik, public webhook ingress, published images/Coolify deploy, live model routing, comment lifecycle across force-pushes, review-quality evaluation.
 
 ## A. Review behavior
@@ -43,14 +43,14 @@ The issue should only be closed once the live-verification items (especially **G
 
 ## C. Agent runtime
 
-- [ ] **C1** Execute inside the existing `agent-container` on Sysbox, not on the bare host. — `HttpAgentRunner` client and bridge contract exist; bridge inside `agent-container` is not implemented.
-- [ ] **C2** Own filesystem and workspace, isolated from the personal workspace. — specified in `docs/agent-runner.md`; not implemented.
-- [ ] **C3** Full tool parity: shell, file read/write, MCP, web search/fetch, curl, Java, Python, pnpm/npm. — depends on the missing bridge; not verified.
-- [ ] **C4** Can actually run commands and containers, not just produce text. — bridge/agent execution not wired yet.
-- [ ] **C5** Reuse the existing image; bundle dependencies instead of building a new image per feature. — design choice only; bridge not implemented.
-- [ ] **C6** Volumes isolated from personal credentials and private projects. — specified in bridge contract; not implemented or audited.
-- [ ] **C7** Decide shared config: Codex/OpenCode auth, MCP servers, `AGENTS.md` — share, copy, or keep separate. — open decision.
-- [ ] **C8** Clone/checkout the repo and diff inside the container. — prompt and bridge contract describe it; bridge not implemented.
+- [ ] **C1** Execute inside the existing `agent-container` on Sysbox, not on the bare host. — The bridge and dedicated Sysbox stack exist. Running a real review inside that stack is unverified.
+- [ ] **C2** Own filesystem and workspace, isolated from the personal workspace. — Private per-run checkout and disposable worker implemented. Verify runtime isolation on the Sysbox host.
+- [ ] **C3** Full tool parity: shell, file read/write, MCP, web search/fetch, curl, Java, Python, pnpm/npm. — The worker reuses the full image. Shell, MCP and tool parity need a live test.
+- [ ] **C4** Can actually run commands and containers, not just produce text. — OpenCode CLI is wired. The agent has no daemon socket. Prove commands and design safe container tests before enabling them.
+- [ ] **C5** Reuse the existing image; bundle dependencies instead of building a new image per feature. — One bundled module targeting the existing image and a cached worker copy. Verify the digest and both launches in Sysbox.
+- [ ] **C6** Volumes isolated from personal credentials and private projects. — Dedicated Compose project and private tmpfs specified. Audit actual mounts and agent environment in Sysbox.
+- [ ] **C7** Decide shared config: Codex/OpenCode auth, MCP servers, `AGENTS.md` — share, copy, or keep separate. — The bridge keeps auth, MCP and instructions separate. Live configuration audit pending.
+- [ ] **C8** Clone/checkout the repo and diff inside the container. — Exact-commit fetch, detached checkout, HEAD verification and merge-base diff implemented. Verify on Sysbox.
 - [ ] **C9** Internet access for docs and Context7 during review. — available in agent-container, but not wired or verified for review runs.
 
 ## D. Models and cost
@@ -90,7 +90,7 @@ The issue should only be closed once the live-verification items (especially **G
 
 ## G. Trust and collaboration
 
-- [ ] **G1** Capabilities proven on a real PR before being claimed. — **not done**; requires the bridge + real GitHub App + first real PR.
+- [ ] **G1** Capabilities proven on a real PR before being claimed. — **not done**. Requires a dedicated Sysbox deployment, model credentials, a real GitHub App and test PRs.
 - [x] **G2** Changes go into the repo; no “here's what you should do” handoffs. — scaffold changes committed directly in this repo.
 - [ ] **G3** Work gets pushed. — commits are local; no remote is configured/pushed yet.
 - [ ] **G4** Decisions come with links and visual comparison, not prose walls. — links and docs exist; visual comparison of decisions not produced.
@@ -101,7 +101,7 @@ The issue should only be closed once the live-verification items (especially **G
 
 - [x] GitHub App webhook receiver (`pull_request` opened/synchronize/reopened/ready_for_review).
 - [x] Token broker minting installation tokens from the App key.
-- [ ] One agent run in `agent-container` with the diff and repo. — client + contract ready; bridge missing.
+- [ ] One agent run in `agent-container` with the diff and repo. — Implementation ready for runtime tests. No real review yet.
 - [ ] Review poster: inline comments anchored to diff lines, `APPROVE` / `REQUEST_CHANGES`, and a check run on the head SHA. — implemented and unit/container tested, not yet live on a real PR.
 - [ ] Anchoring inline comments across force-pushes. — new head SHAs are reviewed and findings are anchored against the new diff; old review threads are not reconciled or resolved.
 - [ ] Re-reviewing on synchronize without duplicates or resurrecting resolved findings. — same-head dedupe and manual retry exist; resolved-finding tracking across pushes is not implemented.
@@ -109,7 +109,7 @@ The issue should only be closed once the live-verification items (especially **G
 
 ## Next steps (recommended order)
 
-1. [ ] Implement the `agent-container` review-runner bridge from [docs/agent-runner.md](docs/agent-runner.md) (auth, isolated workspace, clone/checkout, OpenCode run, timeout, cleanup, JSON result).
+1. [x] Implement the `agent-container` review-runner bridge from [docs/agent-runner.md](docs/agent-runner.md). — `apps/runner` bundles to one module. `pnpm verify` passed with 14 runner tests covering authenticated HTTP, bounded execution, cleanup and validated OpenCode events. Compose config validated. Live proof belongs to step 2.
 2. [ ] Run the bridge locally against a test double and then inside the real Sysbox `agent-container`; verify token isolation and no personal credentials/volumes.
 3. [ ] Create the real GitHub App (permissions, events, avatar, private key, webhook secret), configure production env, allowlist a test installation.
 4. [ ] Set up public webhook ingress (tunnel/relay) and deploy the backend stack; deploy the web stack separately behind Authentik/NetBird.

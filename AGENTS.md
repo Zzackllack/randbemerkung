@@ -36,7 +36,7 @@ pnpm --filter @randbemerkung/reviewer test
 pnpm typecheck
 pnpm test
 pnpm check               # biome
-pnpm build               # reviewer bundle + web .output
+pnpm build               # runner + reviewer bundles + web .output
 pnpm verify              # check + typecheck + test + build
 pnpm db:generate
 ```
@@ -56,7 +56,7 @@ Demo mode needs no credentials: copy `.env.example` to `.env`, run `pnpm dev`, o
 ## Known gaps / next steps
 
 - Track issue #172 requirements in `TODO.md`; update checkboxes with evidence as items complete, and keep live-verification items unchecked until proven on a real PR.
-- The agent-runner bridge inside `agent-container` is specified in `docs/agent-runner.md` but not implemented. `HttpAgentRunner` is ready to call it.
+- `apps/runner` builds a portable bridge for a dedicated Sysbox workspace. See `docs/agent-runner.md` for isolation and deployment. Use test doubles locally, never a personal workspace for reviews.
 - Slash commands, issue→PR, CVE scans and chat are out of scope for v1.
 - Re-review check-run updates on the same head SHA create a new check run (see comment in `docs/architecture.md`); add an update path when repeated reviews on one SHA become common.
 - Web UI has no built-in user auth. Protect it with Authentik/reverse proxy in front of `apps/web`; the backend `/api/*` stays behind NetBird/token.

@@ -13,7 +13,7 @@
     "dev": "pnpm --parallel --filter @randbemerkung/reviewer --filter @randbemerkung/web dev",
     "dev:reviewer": "pnpm --filter @randbemerkung/reviewer dev",
     "dev:web": "pnpm --filter @randbemerkung/web dev",
-    "build": "pnpm --filter @randbemerkung/reviewer build && pnpm --filter @randbemerkung/web build",
+    "build": "pnpm --filter @randbemerkung/runner build && pnpm --filter @randbemerkung/reviewer build && pnpm --filter @randbemerkung/web build",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
     "check": "biome check .",

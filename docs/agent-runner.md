@@ -1,59 +1,123 @@
-# Agent runner bridge contract
+# Agent runner
 
-`HttpAgentRunner` in `packages/agent` calls a small HTTP bridge that runs inside
-the existing `agent-container` (the Sysbox-capable workspace with OpenCode,
-Codex, git, gh, Node, Java, Docker-in-Docker, etc.). The bridge is **not
-implemented in this scaffold**; this document is the contract it must satisfy.
-Keeping the bridge thin in TypeScript or whatever runs best in the container is
-an open implementation decision.
+`apps/runner` is the HTTP bridge used by `HttpAgentRunner`. Build it on a
+development or CI machine. Run it only in a **dedicated** Sysbox
+[agent-container](https://github.com/Zzackllack/agent-container). The reviewer
+has no shell access to this machine and needs only the internal URL and a
+shared bearer secret.
 
-Why a bridge instead of mounting the Docker socket into the reviewer:
+## Isolation
 
-- the reviewer stays a small, dependency-light service with no shell toolchain;
-- agent execution stays inside the existing Sysbox workspace with its own
-  filesystem and isolated volumes;
-- only one HTTP endpoint is exposed over NetBird, authenticated by a shared
-  bearer token.
-
-## Endpoint
-
-```http
-POST {AGENT_RUNNER_URL}/v1/review-runs
-Authorization: Bearer {AGENT_RUNNER_TOKEN}
-Content-Type: application/json
-Accept: application/json
+```mermaid
+flowchart LR
+  R[Reviewer] -->|NetBird, bearer + installation token| B
+  subgraph Sysbox workspace
+    B[Bridge] -->|temporary Git helper| G[Fetch exact commits]
+    G --> D[Checkout + PR diff]
+    B -->|internal Docker daemon| W
+    D -->|only bind mount| W[Disposable agent-container worker]
+    W -->|OpenCode JSON events| B
+  end
+  B -->|validated ReviewResult| R
 ```
 
-Request body (also defined by `AgentRunInput` in
-`packages/core/src/ports.ts`):
+1. The bridge validates the request before creating a private random directory
+   in `/workspace/.randbemerkung/runs`. Only one review runs at a time.
+2. Git initializes an empty repository and fetches both commits from the exact
+   GitHub HTTPS URL. The [credential helper](https://git-scm.com/docs/gitcredentials)
+   reads the installation token from the fetch environment. Git prompts, global
+   config, redirects, templates and recursive submodules are disabled. The
+   checkout has no configured remote. The bridge verifies detached HEAD and
+   writes `git diff base...head` to `/workspace/change.patch` beside the
+   repository. Three dots exclude unrelated changes on the base branch.
+3. The workspace's [internal Docker daemon](https://github.com/Zzackllack/agent-container/blob/main/docs/sysbox.md)
+   creates a worker from the same cached image. It runs as UID 1000 with a
+   read-only root, no capabilities, no privilege escalation and private tmpfs
+   home and scratch directories. The sole bind mount is the current run.
+   The worker has **no Docker socket**, installation token, bridge secret,
+   operator home, SSH agent, GitHub CLI login or personal MCP config.
+   Docker-dependent tests inside that worker require a separate isolation
+   design. Never mount either Docker socket for a PR.
+4. The bridge invokes the image's native OpenCode binary via
+   [`run --format json --model`](https://opencode.ai/docs/cli/). It sends the
+   prompt on stdin. The checkout is already at `/workspace/repo`. Project
+   configuration, inherited Claude instructions and automatic updates are
+   disabled. Treat repository instructions as untrusted data. Review scope
+   excludes pushing fixes.
+5. The process must exit successfully. Only text from a completed final
+   assistant step with reason `stop` can be a result. The bridge rejects
+   malformed JSON, unrecognized events, multiple sessions, partial output,
+   error events and transcripts over 16 MiB. Tool output never supplies a
+   verdict. See the [OpenCode v2.6.6 renderer](https://github.com/anomalyco/opencode/blob/v2.6.6/packages/cli/src/run/noninteractive.ts).
+6. A deadline, client disconnect or shutdown cancels subprocess groups.
+   The bridge force-removes the worker with an independent cleanup deadline,
+   then removes the checkout on success or failure. A cleanup error also
+   fails the request. After a host crash inspect the dedicated inner daemon
+   for leftover workers before restoring traffic.
 
-```json
-{
-  "runId": "uuid",
-  "model": "go-kimi-k3",
-  "repository": {
-    "fullName": "acme/widgets",
-    "cloneUrl": "https://github.com/acme/widgets.git"
-  },
-  "pullRequest": {
-    "number": 42,
-    "title": "Harden session expiry checks",
-    "author": "dev",
-    "baseSha": "40-char-sha",
-    "headSha": "40-char-sha"
-  },
-  "installationToken": "ghs_...",
-  "instructions": "You are reviewing pull request #42 ...",
-  "timeoutMs": 600000
-}
+Sysbox shares the host kernel. Use a dedicated machine or VM and restrict
+outbound access to trusted model, dependency and documentation endpoints.
+Untrusted tests can read the entire checkout and contact any reachable host.
+Keep fork reviews off unless the deployment can safely handle this.
+
+## Deployment
+
+The [runner Compose project](../compose.runner.yaml) starts neither T3 nor
+its dashboard. It uses the upstream Sysbox entrypoint and a project-specific
+`runner-docker` cache volume. No personal home or worktree is mounted. Allow
+space for a second copy of the agent-container image inside the daemon.
+The workspace tmpfs is capped at 4 GiB. Each worker is limited to 4 GiB,
+two CPUs and 512 processes.
+
+Build the portable Node 24+ module and transfer it and the Compose file to
+the runtime host, preserving their paths.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm --filter @randbemerkung/runner build
 ```
 
-Success response: `200 OK` with the `ReviewResult` JSON directly:
+On a host with `sysbox-runc` registered, inject these variables through the
+runtime secret store. Never supply the reviewer's full environment.
+
+| Setting | Meaning |
+| --- | --- |
+| `RUNNER_IMAGE` | Required trusted `agent-container` image. Pin a reviewed digest such as `ghcr.io/zzackllack/agent-container@sha256:…`. |
+| `AGENT_RUNNER_TOKEN` | Required dedicated random bearer secret shared with the reviewer, 16–512 printable non-space ASCII characters. |
+| `RUNNER_BIND_ADDRESS` | Host loopback by default. Use the private NetBird IP for a remote reviewer. |
+| `RUNNER_PORT` | Published port, default 8791. |
+| `RUNNER_MAX_TIMEOUT_MS` | Independent cap of 1,000–3,600,000 ms, default 600,000. |
+
+```sh
+docker compose -f compose.runner.yaml config --quiet
+docker compose -f compose.runner.yaml up -d
+docker compose -f compose.runner.yaml exec --user agent runner \
+  sh -c 'docker pull "$RUNNER_IMAGE"'
+```
+
+The first pull must complete before sending a review. Repeat it when changing
+the image digest. The worker uses `--pull=never`. Keep the port private and
+point the reviewer's `AGENT_RUNNER_URL` at the private base URL. A model
+without a provider prefix currently selects `opencode-go/<model>`. Provider
+credentials are deliberately absent from the worker. Paid model routing
+and live Sysbox validation remain tracked in [TODO.md](../TODO.md).
+
+## HTTP contract
+
+`POST /v1/review-runs` accepts `application/json` up to 128 KiB with
+`Authorization: Bearer <AGENT_RUNNER_TOKEN>`. The
+[shared input schema](../packages/core/src/agent.ts) specifies UUID run IDs,
+model IDs, repository and PR metadata, instructions, installation token,
+two full lowercase commit hashes and a millisecond timeout. The bridge uses
+the smaller of the requested timeout and its server cap.
+
+Success is a plain [ReviewResult](../packages/core/src/review.ts) with a
+verdict, nonempty summary and explicit findings array.
 
 ```json
 {
   "verdict": "request_changes",
-  "summary": "Short collaborative summary.",
+  "summary": "The new path accepts expired sessions.",
   "findings": [
     {
       "path": "src/session.ts",
@@ -61,53 +125,28 @@ Success response: `200 OK` with the `ReviewResult` JSON directly:
       "startLine": 9,
       "side": "RIGHT",
       "severity": "major",
-      "title": "Check token expiry before loading the user",
-      "body": "Why this matters and how to fix it."
+      "title": "Check expiry before loading the user",
+      "body": "Reject an expired session here before returning its user."
     }
   ]
 }
 ```
 
-The reviewer validates the response with `reviewResultSchema`; anything else
-(non-2xx, timeout, invalid JSON, schema failure) becomes a failed run and a
-failing check. The bridge should fail loudly rather than return an empty or
-synthetic approval.
+| Status | Meaning |
+| --- | --- |
+| 400, 413, 415 | Invalid input, oversized body or unsupported media type |
+| 401 | Invalid bearer credential |
+| 409 | Duplicate active run ID |
+| 503 | Another review is active or the bridge is closing |
+| 502, 504 | Checkout, execution or result failure, or deadline exceeded |
 
-## Suggested bridge behaviour
+The reviewer rejects redirects, oversized responses and invalid results.
+Errors never include the HTTP body or the agent transcript. The reviewer
+attempts a failure check on any error.
 
-1. Authenticate the bearer token with a constant-time comparison.
-2. Create an isolated workspace per run, for example
-   `/workspace/.randbemerkung/runs/<runId>` inside the container. Do not use
-   the personal workspace or mount personal credentials.
-3. Clone `repository.cloneUrl` into that workspace using
-   `installationToken`, fetch both `baseSha` and `headSha`, check out
-   `headSha`, and compute the diff against `baseSha`. Avoid putting the token
-   in process argv or shell history; pass it via stdin/env or an ephemeral
-   credential helper, and remove it when done.
-4. Run OpenCode (or the chosen agent) in the workspace with the selected model
-   and the provided `instructions` plus the repository instructions/config
-   policy chosen for shared config (Codex/OpenCode auth, MCP, `AGENTS.md`).
-   The agent must not push commits in the review-only scope.
-5. Enforce the timeout server-side (abort the agent process), and return the
-   final structured JSON extracted from the agent result. Log only metadata.
-6. Clean up the workspace after the result is captured (or retain on explicit
-   debug flag), and reject concurrent duplicate `runId`s.
+## Local verification
 
-The reviewer itself enforces `AGENT_TIMEOUT_MS` on the HTTP request, but the
-bridge should abort runaway agent processes independently.
-
-## Local development without the bridge
-
-- `REVIEWER_MODE=demo` uses `DemoAgentRunner` and `DemoGitHubGateway`, so the
-  entire pipeline works with `pnpm dev`.
-- With `REVIEWER_MODE=production`, `HttpAgentRunner` is used. You can point
-  `AGENT_RUNNER_URL` at a test double implementing this contract to verify
-  GitHub App token minting and review posting without running the agent
-  container.
-
-## Shared configuration decision (from issue #172)
-
-Not decided yet: whether the review bridge shares Codex/OpenCode auth, MCP
-servers and `AGENTS.md` with the personal workspace, copies only instructions,
-or keeps a separate config. Keep this behind the bridge implementation so the
-reviewer service does not depend on that choice.
+`pnpm --filter @randbemerkung/runner test` uses local HTTP, subprocess and
+protocol fixtures. No review agent runs on the development machine.
+`pnpm dev` continues to use the standalone demo runner. Neither path proves
+a real Sysbox deployment, model call or GitHub review.

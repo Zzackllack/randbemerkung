@@ -5,12 +5,10 @@ a review, runs an agent with a real workspace in `agent-container`, posts inline
 review comments with an approve / request-changes verdict, and publishes a
 blocking check run.
 
-> **Status:** scaffold with a working demo vertical slice. The full webhook →
-> queue → agent-runner → anchor → review + check pipeline is implemented and
-> tested against fakes. Two production adapters are ready: the GitHub App
-> gateway (Octokit) and `HttpAgentRunner`. The thin review-runner bridge inside
-> `agent-container` still needs to be added — see
-> [docs/agent-runner.md](docs/agent-runner.md).
+> **Status** — The demo and the reviewer pipeline work locally with test
+> doubles. The [runner bridge](docs/agent-runner.md) is bundled for a dedicated
+> Sysbox workspace. A live model run, real GitHub App review and blocking
+> merge check still need verification.
 
 Idea and requirements: [Configs issue #172](https://github.com/Zzackllack/Configs/issues/172).
 Progress against the issue checklist: [TODO.md](TODO.md).
@@ -55,6 +53,7 @@ pnpm verify
 ```text
 apps/
   reviewer/          Hono backend: webhook, dashboard API, queue, review pipeline
+  runner/            Private HTTP bridge and isolated agent-container worker
   web/               TanStack Start dashboard (BFF server functions)
 packages/
   core/              Domain types, API contracts, ports, trigger policy, diff anchoring
@@ -63,10 +62,11 @@ packages/
   agent/             Review prompt, HTTP runner client, stub runner
 docs/
   architecture.md    Flow, data model, failure handling, security notes
-  agent-runner.md    Bridge contract expected from agent-container
+  agent-runner.md    Runtime isolation, deployment and HTTP contract
   decisions.md       Choices made in this scaffold and open decisions from #172
 compose.yaml         Backend stack (reviewer + SQLite volume)
 compose.web.yaml     Frontend stack (separate deployment)
+compose.runner.yaml  Dedicated Sysbox workspace (separate project)
 ```
 
 ## How it works
@@ -127,8 +127,7 @@ Key behaviours:
    `\n` newlines are converted on load). Set `GITHUB_APP_ID`,
    `GITHUB_WEBHOOK_SECRET` and a strong `DASHBOARD_API_TOKEN`. The reviewer
    refuses to start in production mode if required values are missing.
-3. **Run agent-container** (Sysbox capable) and add the review-runner bridge
-   described in [docs/agent-runner.md](docs/agent-runner.md). Point
+3. **Deploy the dedicated Sysbox runner** following [docs/agent-runner.md](docs/agent-runner.md). Point
    `AGENT_RUNNER_URL` / `AGENT_RUNNER_TOKEN` at it over NetBird and keep the
    workspace isolated from personal credentials.
 4. **Deploy the backend** with `compose.yaml` (Coolify or Compose). Only
@@ -172,8 +171,8 @@ Implemented scaffold scope:
   with polling and retry, installations allowlist, settings form.
 - Both compose stacks and Dockerfiles; demo mode with seeded runs.
 
-Still open (from #172): public ingress choice (tunnel vs relay), runtime bridge
-implementation details in agent-container, whether the agent may push fixes
+Still open (from #172): public ingress choice (tunnel vs relay), live Sysbox
+and model-routing verification, whether the agent may push fixes
 (currently review-only), slash commands, Authentik SSO wiring, evaluation of
 review quality on real PRs, and whether to persist a durable job queue when
 scaling beyond one worker.

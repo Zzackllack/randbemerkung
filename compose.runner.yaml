@@ -1,0 +1,33 @@
+# Dedicated Sysbox project, independent of the operator's agent-container.
+name: randbemerkung-runner
+services:
+  runner:
+    image: ${RUNNER_IMAGE:?Pin the trusted agent-container image}
+    runtime: sysbox-runc
+    # The upstream entrypoint starts the inner daemon then drops to UID 1000.
+    user: "0:0"
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 45s
+    command: ["/opt/node/bin/node", "/opt/randbemerkung/index.mjs"]
+    environment:
+      WORKSPACE_DOCKER_ENABLED: "true"
+      AGENT_RUNNER_TOKEN: ${AGENT_RUNNER_TOKEN:?Set a dedicated shared token}
+      RUNNER_IMAGE: ${RUNNER_IMAGE}
+      RUNNER_HOST: 0.0.0.0
+      RUNNER_MAX_TIMEOUT_MS: ${RUNNER_MAX_TIMEOUT_MS:-600000}
+    configs:
+      - source: bridge
+        target: /opt/randbemerkung/index.mjs
+    ports:
+      - "${RUNNER_BIND_ADDRESS:-127.0.0.1}:${RUNNER_PORT:-8791}:8791"
+    tmpfs:
+      - /workspace:uid=1000,gid=1000,mode=0700,size=4g
+    volumes:
+      - runner-docker:/var/lib/docker
+
+configs:
+  bridge:
+    file: ./apps/runner/dist/index.mjs
+volumes:
+  runner-docker:

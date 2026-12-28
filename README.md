@@ -1,0 +1,182 @@
+# Randbemerkung
+
+A self-hosted AI pull request reviewer: a GitHub App receives PR events, queues
+a review, runs an agent with a real workspace in `agent-container`, posts inline
+review comments with an approve / request-changes verdict, and publishes a
+blocking check run.
+
+> **Status:** scaffold with a working demo vertical slice. The full webhook →
+> queue → agent-runner → anchor → review + check pipeline is implemented and
+> tested against fakes. Two production adapters are ready: the GitHub App
+> gateway (Octokit) and `HttpAgentRunner`. The thin review-runner bridge inside
+> `agent-container` still needs to be added — see
+> [docs/agent-runner.md](docs/agent-runner.md).
+
+Idea and requirements: [Configs issue #172](https://github.com/Zzackllack/Configs/issues/172).
+
+## Stack
+
+| Layer        | Choice                                                                                                                                       |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| Frontend     | TanStack Start, TanStack Router, TanStack Query (+ SSR integration), TanStack Form, TanStack Table v9, TanStack Pacer, React 19, Tailwind v4 |
+| Backend      | Node 24, TypeScript, Hono, Zod, Octokit (`@octokit/auth-app`, `@octokit/webhooks-methods`)                                                   |
+| Persistence  | SQLite via `better-sqlite3`, Drizzle ORM + migrations                                                                                        |
+| Agent bridge | `HttpAgentRunner` → agent-container bridge over NetBird; deterministic demo runner locally                                                   |
+| Tooling      | pnpm workspace, Biome, `node:test` + `tsx`, tsdown, Nitro, Docker Compose                                                                    |
+
+## Quick start (demo mode)
+
+Requires Node 24 and pnpm 12.
+
+```sh
+pnpm install
+cp .env.example .env
+pnpm dev
+```
+
+Open <http://127.0.0.1:3000>. The reviewer starts in demo mode, seeds the
+`demo-org` installation and two review runs, and exposes a **Simulate pull
+request** button. The demo gateway and agent runner exercise the real
+pipeline — settings, allowlist, findings anchoring, verdict and check — without
+GitHub or model credentials.
+
+Useful checks:
+
+```sh
+pnpm typecheck
+pnpm test
+pnpm check
+pnpm verify
+```
+
+## Repository layout
+
+```text
+apps/
+  reviewer/          Hono backend: webhook, dashboard API, queue, review pipeline
+  web/               TanStack Start dashboard (BFF server functions)
+packages/
+  core/              Domain types, API contracts, ports, trigger policy, diff anchoring
+  db/                Drizzle schema, migrations, SqliteReviewStore
+  github/            GitHub App gateway + webhook payload normalization
+  agent/             Review prompt, HTTP runner client, stub runner
+docs/
+  architecture.md    Flow, data model, failure handling, security notes
+  agent-runner.md    Bridge contract expected from agent-container
+  decisions.md       Choices made in this scaffold and open decisions from #172
+compose.yaml         Backend stack (reviewer + SQLite volume)
+compose.web.yaml     Frontend stack (separate deployment)
+```
+
+## How it works
+
+```mermaid
+flowchart LR
+  GH[GitHub App webhook] --> W[POST /webhooks/github]
+  W --> V{signature valid?}
+  V -->|no| R401[401]
+  V -->|yes| P[Policy + allowlist + dedupe]
+  P -->|skip| I[ignored]
+  P -->|queue| Q[(SQLite review_runs)]
+  Q --> WK[In-process FIFO worker]
+  WK --> A[AgentRunner: agent-container bridge]
+  A --> F[Parse ReviewResult]
+  F --> D[Anchor findings against PR diff]
+  D --> REV[Submit GitHub review: APPROVE / REQUEST_CHANGES / COMMENT]
+  D --> CHK[Create check run: success / failure]
+  REV --> Q
+  CHK --> Q
+  SUB[apps/web TanStack Start] -->|server functions + bearer token| API[/api/* dashboard API/]
+  API --> Q
+```
+
+Key behaviours:
+
+- **GitHub App identity only.** Installation tokens are minted from the App
+  private key and cached by `GitHubAppGateway`; no personal `gh` login.
+- **Allowlist by default.** New installations are stored as blocked; reviews
+  only start after you approve them under **Installations**.
+- **Trigger policy.** `opened`, `synchronize`, `reopened` and `ready_for_review`
+  are handled. Drafts, forks and bots are skipped by default and configurable in
+  **Settings**.
+- **Inline anchoring.** Findings are checked against the GitHub files API
+  patches. Valid ones become inline comments; others are folded into the review
+  body with their location and reason — nothing is dropped.
+- **Fail closed.** Runner errors, timeouts, invalid JSON/schema or GitHub posting
+  failures mark the run failed, never post an approval, and create a failing
+  check when possible.
+- **Real verdict + blocking check.** Verdict maps to `APPROVE`,
+  `REQUEST_CHANGES` or `COMMENT`; the check conclusion is exported as
+  `check_conclusion`. Setting _Block merge on request-changes verdicts_ to off
+  downgrades to `COMMENT` + passing check.
+- **Restart recovery.** Runs left in `running` are reset to `queued` on startup
+  and drained before new work.
+- **Model catalog.** The UI discovers models from an OpenAI-compatible
+  `/v1/models` endpoint (`MODEL_CATALOG_URL`, e.g. the existing
+  `opencode-openai-bridge`), with env fallback.
+
+## Production setup
+
+1. **Create the GitHub App** with its own identity and avatar. Subscribe to
+   `pull_request`, `installation` and `ping` events. Least-privilege
+   permissions: Pull requests: read & write, Contents: read, Issues: write,
+   Checks: read & write, Metadata: read. Webhook URL points at your public
+   ingress (`/webhooks/github` on the reviewer backend).
+2. **Generate a private key** and put it in `GITHUB_APP_PRIVATE_KEY` (literal
+   `\n` newlines are converted on load). Set `GITHUB_APP_ID`,
+   `GITHUB_WEBHOOK_SECRET` and a strong `DASHBOARD_API_TOKEN`. The reviewer
+   refuses to start in production mode if required values are missing.
+3. **Run agent-container** (Sysbox capable) and add the review-runner bridge
+   described in [docs/agent-runner.md](docs/agent-runner.md). Point
+   `AGENT_RUNNER_URL` / `AGENT_RUNNER_TOKEN` at it over NetBird and keep the
+   workspace isolated from personal credentials.
+4. **Deploy the backend** with `compose.yaml` (Coolify or Compose). Only
+   `/webhooks/github` should be reachable from GitHub through your tunnel/relay;
+   keep `/api/*` on NetBird/loopback. Set `REVIEWER_BIND_ADDRESS` to the
+   NetBird IP if exposed that way.
+5. **Deploy the frontend separately** with `compose.web.yaml` and a published
+   image (`WEB_IMAGE`), pointing `REVIEWER_API_URL` at the reviewer backend and
+   `REVIEWER_API_TOKEN` at its dashboard token. Put Authentik forward-auth in
+   front of the web UI. The web app only calls the backend server-side, so the
+   token never reaches the browser.
+6. **Allow the installation** in the UI after installing the App, then open a PR.
+
+Set `REVIEWER_MODE=production` for the real GitHub App gateway and HTTP agent
+runner. In production the webhook endpoint rejects requests unless the
+`X-Hub-Signature-256` signature verifies with `GITHUB_WEBHOOK_SECRET`.
+
+## Environment reference
+
+See [.env.example](.env.example). The important groups:
+
+- Shared: `REVIEWER_MODE` (`demo` | `production`), `DASHBOARD_API_TOKEN`,
+  `DATABASE_PATH`, `DEFAULT_MODEL`, `REVIEW_CHECK_NAME`,
+  `MODEL_CATALOG_URL` / `MODEL_CATALOG_API_KEY`, `AVAILABLE_MODELS`.
+- Reviewer production: `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY`,
+  `GITHUB_WEBHOOK_SECRET`, `AGENT_RUNNER_URL`, `AGENT_RUNNER_TOKEN`,
+  `AGENT_RUNNER_NAME`, `AGENT_TIMEOUT_MS`, `DASHBOARD_API_TOKEN` (≥16 chars).
+- Web: `REVIEWER_API_URL`, `REVIEWER_API_TOKEN`, `PORT`.
+
+## Status and open decisions
+
+Implemented scaffold scope:
+
+- Webhook signature verification, trigger policy, installation allowlist,
+  head-SHA dedupe, SQLite persistence, restart recovery.
+- Agent runner port with container bridge client and structured-result
+  validation; GitHub review + check posting with fail-closed error path.
+- Diff anchoring with tests; verdict/check mapping; configurable settings,
+  check name, model default.
+- Dashboard: overview, runs table with sorting/filtering/URL state, run detail
+  with polling and retry, installations allowlist, settings form.
+- Both compose stacks and Dockerfiles; demo mode with seeded runs.
+
+Still open (from #172): public ingress choice (tunnel vs relay), runtime bridge
+implementation details in agent-container, whether the agent may push fixes
+(currently review-only), slash commands, Authentik SSO wiring, evaluation of
+review quality on real PRs, and whether to persist a durable job queue when
+scaling beyond one worker.
+
+## License
+
+AGPL-3.0-only. See [LICENSE](LICENSE).

@@ -1,0 +1,59 @@
+# Backend stack: webhook receiver, token broker, SQLite store, review worker.
+# The frontend is deployed separately (see compose.web.yaml).
+services:
+  reviewer:
+    build:
+      context: .
+      dockerfile: apps/reviewer/Dockerfile
+    image: ${REVIEWER_IMAGE:-randbemerkung-reviewer:local}
+    init: true
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      REVIEWER_MODE: ${REVIEWER_MODE:-demo}
+      HOST: 0.0.0.0
+      PORT: "8790"
+      DATABASE_PATH: /data/randbemerkung.db
+      MIGRATIONS_DIR: /app/migrations
+      DASHBOARD_API_TOKEN: ${DASHBOARD_API_TOKEN:?Set DASHBOARD_API_TOKEN in the environment}
+      DEFAULT_MODEL: ${DEFAULT_MODEL:-go-kimi-k3}
+      AVAILABLE_MODELS: ${AVAILABLE_MODELS:-}
+      MODEL_CATALOG_URL: ${MODEL_CATALOG_URL:-}
+      MODEL_CATALOG_API_KEY: ${MODEL_CATALOG_API_KEY:-}
+      REVIEW_CHECK_NAME: ${REVIEW_CHECK_NAME:-Randbemerkung}
+      GITHUB_APP_ID: ${GITHUB_APP_ID:-}
+      GITHUB_APP_PRIVATE_KEY: ${GITHUB_APP_PRIVATE_KEY:-}
+      GITHUB_WEBHOOK_SECRET: ${GITHUB_WEBHOOK_SECRET:-}
+      AGENT_RUNNER_URL: ${AGENT_RUNNER_URL:-}
+      AGENT_RUNNER_TOKEN: ${AGENT_RUNNER_TOKEN:-}
+      AGENT_RUNNER_NAME: ${AGENT_RUNNER_NAME:-agent-container}
+      AGENT_TIMEOUT_MS: ${AGENT_TIMEOUT_MS:-600000}
+      DEMO_DELAY_MS: ${DEMO_DELAY_MS:-550}
+    ports:
+      # Default to loopback. Set REVIEWER_BIND_ADDRESS to the NetBird IP for
+      # NetBird-only access, or omit this mapping and expose via your proxy.
+      - "${REVIEWER_BIND_ADDRESS:-127.0.0.1}:${REVIEWER_PORT:-8790}:8790"
+    volumes:
+      - reviewer-data:/data
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:8790/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 5s
+      start_period: 15s
+      retries: 3
+
+volumes:
+  reviewer-data:

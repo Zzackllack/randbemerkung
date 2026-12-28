@@ -13,6 +13,7 @@ blocking check run.
 > [docs/agent-runner.md](docs/agent-runner.md).
 
 Idea and requirements: [Configs issue #172](https://github.com/Zzackllack/Configs/issues/172).
+Progress against the issue checklist: [TODO.md](TODO.md).
 
 ## Stack
 

@@ -1,0 +1,132 @@
+# Randbemerkung TODO
+
+Tracker for [Configs issue #172 — Self-hosted AI PR reviewer](https://github.com/Zzackllack/Configs/issues/172).
+
+**Legend**
+
+- `[x]` Implemented in this repo and exercised locally (tests, demo mode, build, or container smoke test).
+- `[ ]` Not finished. Notes say whether code exists but still needs live proof, or whether the work has not started.
+
+The issue should only be closed once the live-verification items (especially **G1**) are checked. This file tracks the repository state, not production proof.
+
+## Status at a glance
+
+- Scaffold, domain pipeline, fail-closed behaviour, dashboard, demo mode, SQLite store, GitHub App gateway client, agent-runner client and both compose stacks are in place.
+- **Not yet proven:** any real GitHub App webhook/review/check flow on a real PR.
+- **Missing blocker:** the review-runner bridge inside `agent-container` (contract in [docs/agent-runner.md](docs/agent-runner.md)).
+- **Not started:** SSO/Authentik, public webhook ingress, published images/Coolify deploy, live model routing, comment lifecycle across force-pushes, review-quality evaluation.
+
+## A. Review behavior
+
+- [x] **A1** Start automatically when a PR is opened. — webhook ingestion handles `opened`; live delivery not verified yet.
+- [x] **A2** Triggered by GitHub webhooks, not a cron scan. — `POST /webhooks/github`; signature verification implemented; no cron exists.
+- [x] **A3** Re-review on synchronize, reopen, and ready-for-review. — policy accepts all three; live behaviour not verified.
+- [x] **A4** Cover every repo the App is installed on, with zero per-repo registration. — installation/repository records come from webhooks; no per-repo config.
+- [ ] **A5** Post a real GitHub review with inline comments, not one text blob. — `GitHubAppGateway.submitReview` implemented and tested with fakes/containers; not yet posted by a real App.
+- [ ] **A6** Submit Approve and Request changes, not comment-only. — verdict mapping implemented (`APPROVE` / `REQUEST_CHANGES`); not yet observed on GitHub.
+- [ ] **A7** Publish a visible status/check that can block merge. — check run creation implemented; not yet observed as blocking on a real PR.
+- [ ] **A8** Behave like a human reviewer, not a bot dropping a comment. — review prompt and collaborative output exist; behaviour not evaluated.
+- [ ] **A9** Quality target: CodeRabbit / Macroscope / Greptile class. — not evaluated.
+- [x] **A10** Slash commands may exist, but cannot be the only path. — no slash commands in v1; automatic path is the primary path.
+- [ ] **A11** Decide handling for drafts, forks, bot PRs, doc-only changes. — drafts, forks and bots are skipped by default and configurable in Settings; doc-only policy still undecided.
+
+## B. GitHub identity and access
+
+- [x] **B1** Own GitHub App as the primary identity, not a PAT. — `@octokit/auth-app` installation tokens only; no PAT path.
+- [ ] **B2** One complete bot identity reused for review, chat, and engineering tasks. — reviewer uses the App identity; chat/engineering reuse is not built yet.
+- [x] **B3** Works across multiple orgs, not just the personal account. — installation-scoped design, no account-specific assumptions; live multi-org test pending.
+- [x] **B4** Public installation allowed, but usage gated by an allowlist editable in the UI or config. — default-deny installation allowlist + Installations UI.
+- [ ] **B5** Branding: `ZLB-Review`, custom avatar, configurable badge colour. — check name is configurable; App display name/avatar are GitHub App settings; badge colour not implemented.
+- [x] **B6** Never inherits the personal `gh` login; both identities coexist. — no `gh` login reads; installation tokens only. Runtime bridge must preserve this.
+- [ ] **B7** Least-privilege scopes: PR write, contents read, issues write. — permissions are documented in README, but the real GitHub App and its scopes have not been created/verified; check runs also need Checks write.
+- [ ] **B8** Decide review-only vs. may push fix commits. — scaffold defaults to review-only (agent instructed not to push); decision remains open.
+
+## C. Agent runtime
+
+- [ ] **C1** Execute inside the existing `agent-container` on Sysbox, not on the bare host. — `HttpAgentRunner` client and bridge contract exist; bridge inside `agent-container` is not implemented.
+- [ ] **C2** Own filesystem and workspace, isolated from the personal workspace. — specified in `docs/agent-runner.md`; not implemented.
+- [ ] **C3** Full tool parity: shell, file read/write, MCP, web search/fetch, curl, Java, Python, pnpm/npm. — depends on the missing bridge; not verified.
+- [ ] **C4** Can actually run commands and containers, not just produce text. — bridge/agent execution not wired yet.
+- [ ] **C5** Reuse the existing image; bundle dependencies instead of building a new image per feature. — design choice only; bridge not implemented.
+- [ ] **C6** Volumes isolated from personal credentials and private projects. — specified in bridge contract; not implemented or audited.
+- [ ] **C7** Decide shared config: Codex/OpenCode auth, MCP servers, `AGENTS.md` — share, copy, or keep separate. — open decision.
+- [ ] **C8** Clone/checkout the repo and diff inside the container. — prompt and bridge contract describe it; bridge not implemented.
+- [ ] **C9** Internet access for docs and Context7 during review. — available in agent-container, but not wired or verified for review runs.
+
+## D. Models and cost
+
+- [ ] **D1** Native OpenCode Go as a BYOK provider. — model IDs can be passed to the runner, but provider setup/auth inside the bridge is not implemented.
+- [ ] **D2** Arbitrary OpenAI-compatible base URL. — `MODEL_CATALOG_URL` supports arbitrary OpenAI-compatible model discovery; agent inference base URL wiring is not implemented.
+- [ ] **D3** Reuse the existing opencode→openai bridge, protected by an API key. — model catalog client can call it with a bearer key; review agent inference is not routed through it yet.
+- [x] **D4** Models discoverable; default model switchable in the UI. — model catalog endpoint + Settings selector implemented; live catalog call needs a running bridge to verify.
+- [ ] **D5** No free-tier dependency; 429s must fall back or fail loudly, never silently skip. — fail-closed path exists on any agent failure; explicit 429 retry/fallback/rotation is not implemented.
+- [ ] **D6** Per-repo or per-purpose model profiles. — not implemented; single default model per settings.
+- [ ] **D7** Traffic routed through the own proxy to control cost. — runner URL/model catalog URL are configurable; proxy routing is not enforced or verified.
+
+## E. UI, config, deployment
+
+- [x] **E1** Web UI. — TanStack Start dashboard (overview, reviews, run detail, installations, settings).
+- [x] **E2** Fast switching of the default review model. — Settings page updates the default model.
+- [ ] **E3** Clear first-run: connect backend, where credentials come from. — runtime status and docs exist, but there is no guided first-run wizard for GitHub App credentials.
+- [x] **E4** Configuration via env vars, matching upstream docs; no invented bind mounts. — `.env.example`, validated env config, only `/data` volume for SQLite.
+- [x] **E5** One compose file for the backend stack; multiple services/images are fine. — `compose.yaml` (reviewer + SQLite volume).
+- [ ] **E6** Frontend is its own compose stack and Coolify resource on another host, using the published upstream image. — separate `compose.web.yaml` and `WEB_IMAGE` override exist; no published image or Coolify resource yet.
+- [ ] **E7** NetBird-only ports, minimal exposure. — defaults to loopback and documents NetBird IP binding; not deployed or verified on NetBird.
+- [ ] **E8** Public webhook ingress (tunnel or relay). — not chosen or configured.
+- [ ] **E9** SSO against the own Authentik. — not implemented; intended as forward-auth in front of `apps/web`.
+- [x] **E10** App private key via env/secret, fail fast when missing. — production config validation rejects missing/invalid key and exits.
+- [x] **E11** Small footprint, few ports; 60 GB and port sprawl are disqualifying. — two small services, SQLite volume, ports 8790 and 3000; no extra infrastructure.
+- [x] **E12** Not branded everywhere; white-label preferred. — rubric/check name is configurable and pipeline text is unbranded; UI carries the project name, App name/avatar live in GitHub settings.
+
+## F. Scope and openness
+
+- [x] **F1** Purpose-built PR reviewer, not a generic automation platform. — reviewer-only surface and queue.
+- [x] **F2** CVE scans, issue→PR, Slack digests are valid ideas but out of scope for v1. — none included; documented as out of scope.
+- [x] **F3** Fully open source, no open-core split. — AGPL-3.0-only, no open-core components.
+- [x] **F4** No plugin, MCP, seat, or usage caps. — no caps or paid gates in the codebase.
+- [x] **F5** Self-hosted, full control. — self-hosted Docker Compose stacks.
+- [x] **F6** Built for agent-driven development. — `AGENTS.md`, `pnpm verify`, tests and docs included.
+- [x] **F7** Free to run. — no paid service dependency; model usage is BYO provider at the user's cost.
+
+## G. Trust and collaboration
+
+- [ ] **G1** Capabilities proven on a real PR before being claimed. — **not done**; requires the bridge + real GitHub App + first real PR.
+- [x] **G2** Changes go into the repo; no “here's what you should do” handoffs. — scaffold changes committed directly in this repo.
+- [ ] **G3** Work gets pushed. — commits are local; no remote is configured/pushed yet.
+- [ ] **G4** Decisions come with links and visual comparison, not prose walls. — links and docs exist; visual comparison of decisions not produced.
+- [ ] **G5** Plan then execute, with subagents. — not part of this repo's tooling/process yet.
+- [ ] **G6** Project-health bar for adopted tools: 100+ stars, commits within a month, full source. — all chosen libraries are active OSS with full source, but the star/commit audit is not recorded.
+
+## Issue MVP scope
+
+- [x] GitHub App webhook receiver (`pull_request` opened/synchronize/reopened/ready_for_review).
+- [x] Token broker minting installation tokens from the App key.
+- [ ] One agent run in `agent-container` with the diff and repo. — client + contract ready; bridge missing.
+- [ ] Review poster: inline comments anchored to diff lines, `APPROVE` / `REQUEST_CHANGES`, and a check run on the head SHA. — implemented and unit/container tested, not yet live on a real PR.
+- [ ] Anchoring inline comments across force-pushes. — new head SHAs are reviewed and findings are anchored against the new diff; old review threads are not reconciled or resolved.
+- [ ] Re-reviewing on synchronize without duplicates or resurrecting resolved findings. — same-head dedupe and manual retry exist; resolved-finding tracking across pushes is not implemented.
+- [x] Failing closed when the review did not complete. — tested for runner errors and schema errors; failure check is attempted.
+
+## Next steps (recommended order)
+
+1. [ ] Implement the `agent-container` review-runner bridge from [docs/agent-runner.md](docs/agent-runner.md) (auth, isolated workspace, clone/checkout, OpenCode run, timeout, cleanup, JSON result).
+2. [ ] Run the bridge locally against a test double and then inside the real Sysbox `agent-container`; verify token isolation and no personal credentials/volumes.
+3. [ ] Create the real GitHub App (permissions, events, avatar, private key, webhook secret), configure production env, allowlist a test installation.
+4. [ ] Set up public webhook ingress (tunnel/relay) and deploy the backend stack; deploy the web stack separately behind Authentik/NetBird.
+5. [ ] Verify end-to-end on a real PR: inline comments, `APPROVE` and `REQUEST_CHANGES`, blocking check, fail-closed failure check; record proof for **G1**.
+6. [ ] Wire `opencode-openai-bridge` / OpenCode Go model routing and add explicit 429/fallback handling (**D1–D3, D5, D7**).
+7. [ ] Implement review-thread reconciliation on synchronize (update/resolve stale findings, no duplicates) and check-run updates on the same head SHA.
+8. [ ] Publish container images and deploy via Coolify (separate frontend resource, `WEB_IMAGE`).
+9. [ ] Decide remaining open items: doc-only PR policy, write access/push fixes, shared agent config, per-repo model profiles, webhook ingress choice, Authentik details, white-label scope.
+10. [ ] Evaluate review quality on real PRs and iterate on the prompt/agent setup against the CodeRabbit-class target.
+
+## Done in this scaffold (reference)
+
+- [x] Monorepo: pnpm workspaces, TypeScript 7.1.2, Biome, Node test runner, CI verify workflow.
+- [x] `packages/core`: Zod contracts, trigger policy, diff-line anchoring, ports, tests.
+- [x] `packages/db`: Drizzle SQLite schema, migration, `ReviewStore`, settings persistence.
+- [x] `packages/github`: Octokit App gateway, installation token cache, webhook signature verification + payload normalization, tests.
+- [x] `packages/agent`: review prompt, `HttpAgentRunner` client, stub runner.
+- [x] `apps/reviewer`: Hono webhook + dashboard API, default-deny allowlist, dedupe, FIFO recovery queue, fail-closed review service, model catalog, demo mode and seeded runs, tests.
+- [x] `apps/web`: TanStack Start + Router + Query + Form + Table v9 + Pacer; overview, reviews, run detail with polling/retry, installations, settings; server-function BFF.
+- [x] Deployment scaffold: `compose.yaml` backend, `compose.web.yaml` frontend, Dockerfiles, `.env.example`; both images built and smoke-tested.

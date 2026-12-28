@@ -55,6 +55,7 @@ Demo mode needs no credentials: copy `.env.example` to `.env`, run `pnpm dev`, o
 
 ## Known gaps / next steps
 
+- Track issue #172 requirements in `TODO.md`; update checkboxes with evidence as items complete, and keep live-verification items unchecked until proven on a real PR.
 - The agent-runner bridge inside `agent-container` is specified in `docs/agent-runner.md` but not implemented. `HttpAgentRunner` is ready to call it.
 - Slash commands, issue→PR, CVE scans and chat are out of scope for v1.
 - Re-review check-run updates on the same head SHA create a new check run (see comment in `docs/architecture.md`); add an update path when repeated reviews on one SHA become common.

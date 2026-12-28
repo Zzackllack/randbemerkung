@@ -1,0 +1,348 @@
+import type { StoredFindingDto } from '@randbemerkung/core'
+import {
+  useMutation,
+  useQueryClient,
+  useSuspenseQuery,
+} from '@tanstack/react-query'
+import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
+import {
+  ArrowLeft,
+  CircleAlert,
+  ExternalLink,
+  FileText,
+  RefreshCw,
+} from 'lucide-react'
+import {
+  CheckConclusionBadge,
+  RunStatusBadge,
+  SeverityBadge,
+  VerdictBadge,
+} from '@/components/badges'
+import {
+  formatDateTime,
+  formatDuration,
+  mountLineRange,
+  prUrl,
+  shortSha,
+} from '@/lib/format'
+import { runQueryOptions } from '@/lib/queries'
+import { retryRun } from '@/server/functions'
+
+export const Route = createFileRoute('/runs/$runId')({
+  head: () => ({
+    meta: [{ title: 'Review run · Randbemerkung' }],
+  }),
+  loader: ({ params, context }) =>
+    context.queryClient.ensureQueryData(runQueryOptions(params.runId)),
+  component: RunDetailPage,
+})
+
+function RunDetailPage() {
+  const { runId } = Route.useParams()
+  const run = useSuspenseQuery(runQueryOptions(runId)).data
+  const queryClient = useQueryClient()
+  const navigate = useNavigate()
+
+  const retry = useMutation({
+    mutationFn: () => retryRun({ data: { id: run.id } }),
+    onSuccess: async (nextRun) => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['runs'] }),
+        queryClient.invalidateQueries({ queryKey: ['overview'] }),
+      ])
+      await navigate({ to: '/runs/$runId', params: { runId: nextRun.id } })
+    },
+  })
+
+  const isActive = run.status === 'queued' || run.status === 'running'
+  const groupedFindings = groupFindings(run.findings)
+  const pullUrl = prUrl(run.repoFullName, run.prNumber)
+
+  return (
+    <div className="space-y-6">
+      <Link
+        to="/runs"
+        className="inline-flex items-center gap-2 text-sm font-medium text-muted hover:text-ink"
+      >
+        <ArrowLeft aria-hidden="true" className="size-4" />
+        All reviews
+      </Link>
+
+      <header className="card p-5 sm:p-6">
+        <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
+          <div className="min-w-0">
+            <a
+              href={pullUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="eyebrow inline-flex items-center gap-1.5 hover:underline"
+            >
+              {run.repoFullName} #{run.prNumber}
+              <ExternalLink aria-hidden="true" className="size-3" />
+            </a>
+            <h1 className="mt-1 font-display text-3xl leading-tight tracking-tight text-ink">
+              {run.prTitle}
+            </h1>
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <RunStatusBadge status={run.status} />
+              <VerdictBadge verdict={run.verdict} />
+              <CheckConclusionBadge conclusion={run.checkConclusion} />
+              <span className="badge badge-neutral">
+                trigger: {run.trigger}
+              </span>
+            </div>
+            <p className="mt-3 text-xs text-muted">
+              Opened by {run.prAuthor} · queued {formatDateTime(run.createdAt)}{' '}
+              · {run.model}
+            </p>
+          </div>
+
+          <div className="flex shrink-0 flex-wrap gap-2">
+            <button
+              type="button"
+              className="btn"
+              disabled={isActive || retry.isPending}
+              onClick={() => retry.mutate()}
+            >
+              {retry.isPending ? (
+                <RefreshCw aria-hidden="true" className="size-4 animate-spin" />
+              ) : (
+                <RefreshCw aria-hidden="true" className="size-4" />
+              )}
+              Retry review
+            </button>
+            <a href={pullUrl} target="_blank" rel="noreferrer" className="btn">
+              <ExternalLink aria-hidden="true" className="size-4" />
+              Open PR
+            </a>
+            {run.reviewUrl ? (
+              <a
+                href={run.reviewUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="btn btn-primary"
+              >
+                <ExternalLink aria-hidden="true" className="size-4" />
+                View review
+              </a>
+            ) : null}
+          </div>
+        </div>
+        {retry.isError ? (
+          <p className="mt-4 rounded-lg bg-bad-soft px-3 py-2 text-sm text-bad">
+            {retry.error instanceof Error
+              ? retry.error.message
+              : 'Could not queue a retry.'}
+          </p>
+        ) : null}
+      </header>
+
+      {isActive ? (
+        <section className="card findings-rule p-5 sm:p-6">
+          <div className="flex items-start gap-3">
+            <RefreshCw
+              aria-hidden="true"
+              className="mt-0.5 size-5 shrink-0 animate-spin text-accent"
+            />
+            <div>
+              <h2 className="font-display text-xl text-ink">
+                {run.status === 'queued'
+                  ? 'Waiting in the worker queue'
+                  : 'Review agent is working'}
+              </h2>
+              <p className="mt-1 text-sm leading-relaxed text-muted">
+                The page refreshes automatically while the run is in progress.
+                The check stays absent until the review completes or fails
+                closed.
+              </p>
+            </div>
+          </div>
+        </section>
+      ) : null}
+
+      {run.status === 'failed' ? (
+        <section className="card border-bad/40 p-5 sm:p-6">
+          <div className="flex items-start gap-3">
+            <CircleAlert
+              aria-hidden="true"
+              className="mt-0.5 size-5 shrink-0 text-bad"
+            />
+            <div className="min-w-0">
+              <h2 className="font-display text-xl text-ink">
+                Review failed closed
+              </h2>
+              <p className="mt-1 text-sm leading-relaxed text-muted">
+                No approval was posted. A failing check was recorded when
+                possible so the pull request cannot merge on a missing review.
+              </p>
+              <pre className="mt-3 overflow-x-auto rounded-lg bg-bad-soft px-3 py-2 font-mono text-xs leading-relaxed whitespace-pre-wrap text-bad">
+                {run.error ?? 'Unknown error'}
+              </pre>
+            </div>
+          </div>
+        </section>
+      ) : null}
+
+      {run.status === 'completed' ? (
+        <section className="card p-5 sm:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-display text-2xl text-ink">Review summary</h2>
+            <VerdictBadge verdict={run.verdict} />
+          </div>
+          <p className="mt-3 text-sm leading-relaxed whitespace-pre-wrap text-ink">
+            {run.summary ?? 'No summary was returned.'}
+          </p>
+          <div className="mt-5 grid gap-3 border-t border-line pt-4 text-xs text-muted sm:grid-cols-2 lg:grid-cols-4">
+            <MetaItem label="Model" value={run.model} mono />
+            <MetaItem label="Trigger" value={run.trigger} />
+            <MetaItem label="Started" value={formatDateTime(run.startedAt)} />
+            <MetaItem
+              label="Duration"
+              value={formatDuration(run.startedAt, run.finishedAt)}
+            />
+          </div>
+        </section>
+      ) : null}
+
+      <section className="space-y-3">
+        <div className="flex items-end justify-between gap-3">
+          <div>
+            <p className="eyebrow">Marginalia</p>
+            <h2 className="section-title mt-1">
+              Findings
+              <span className="ml-2 font-sans text-sm font-medium text-muted">
+                {run.findings.length}
+              </span>
+            </h2>
+          </div>
+        </div>
+
+        {run.findings.length === 0 ? (
+          <div className="card px-5 py-10 text-center">
+            <FileText
+              aria-hidden="true"
+              className="mx-auto size-6 text-muted"
+            />
+            <p className="mt-3 font-display text-xl text-ink">
+              No findings recorded
+            </p>
+            <p className="mx-auto mt-1 max-w-md text-sm text-muted">
+              {run.status === 'completed'
+                ? 'The agent did not attach any inline comments to this change.'
+                : 'Findings appear here once the review has produced a result.'}
+            </p>
+          </div>
+        ) : (
+          groupedFindings.map(([path, findings]) => (
+            <div key={path} className="card overflow-hidden">
+              <div className="flex items-center justify-between border-b border-line bg-paper/50 px-5 py-3">
+                <code className="text-xs font-semibold text-ink">{path}</code>
+                <span className="text-xs text-muted">
+                  {findings.length}{' '}
+                  {findings.length === 1 ? 'finding' : 'findings'}
+                </span>
+              </div>
+              <ul className="divide-y divide-line">
+                {findings.map((finding) => (
+                  <li key={finding.id} className="px-5 py-4">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <SeverityBadge severity={finding.severity} />
+                      <span className="font-mono text-xs text-muted">
+                        {finding.side === 'LEFT' ? 'left ' : 'right '}
+                        {mountLineRange(finding.line, finding.startLine)}
+                      </span>
+                      <span
+                        className={
+                          finding.anchored
+                            ? 'badge badge-good'
+                            : 'badge badge-neutral'
+                        }
+                      >
+                        {finding.anchored ? 'Inline comment' : 'In review body'}
+                      </span>
+                    </div>
+                    {finding.title ? (
+                      <h3 className="mt-2 font-medium text-ink">
+                        {finding.title}
+                      </h3>
+                    ) : null}
+                    <p className="mt-1.5 text-sm leading-relaxed whitespace-pre-wrap text-muted">
+                      {finding.body}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))
+        )}
+      </section>
+
+      <section className="card p-5 sm:p-6">
+        <h2 className="font-display text-xl text-ink">Run details</h2>
+        <dl className="mt-4 grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
+          <MetaItem label="Run ID" value={run.id} mono />
+          <MetaItem
+            label="Installation ID"
+            value={String(run.installationId)}
+          />
+          <MetaItem label="Model" value={run.model} mono />
+          <MetaItem label="Head SHA" value={shortSha(run.headSha)} mono />
+          <MetaItem label="Base SHA" value={shortSha(run.baseSha)} mono />
+          <MetaItem
+            label="Check run"
+            value={run.checkRunId ? String(run.checkRunId) : '—'}
+            mono
+          />
+          <MetaItem label="Started" value={formatDateTime(run.startedAt)} />
+          <MetaItem label="Finished" value={formatDateTime(run.finishedAt)} />
+          <MetaItem
+            label="Duration"
+            value={formatDuration(run.startedAt, run.finishedAt)}
+          />
+        </dl>
+      </section>
+    </div>
+  )
+}
+
+function MetaItem({
+  label,
+  value,
+  mono = false,
+}: {
+  label: string
+  value: string
+  mono?: boolean
+}) {
+  return (
+    <div className="min-w-0">
+      <dt className="text-[11px] font-semibold uppercase tracking-wider text-muted">
+        {label}
+      </dt>
+      <dd
+        className={
+          mono
+            ? 'mt-1 truncate font-mono text-xs text-ink'
+            : 'mt-1 text-sm text-ink'
+        }
+        title={value}
+      >
+        {value}
+      </dd>
+    </div>
+  )
+}
+
+function groupFindings(
+  findings: StoredFindingDto[],
+): Array<[string, StoredFindingDto[]]> {
+  const groups = new Map<string, StoredFindingDto[]>()
+  for (const finding of findings) {
+    const existing = groups.get(finding.path)
+    if (existing) existing.push(finding)
+    else groups.set(finding.path, [finding])
+  }
+  return [...groups.entries()].sort(([left], [right]) =>
+    left.localeCompare(right),
+  )
+}

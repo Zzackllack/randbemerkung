@@ -1,0 +1,28 @@
+{
+  "name": "@randbemerkung/reviewer",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --env-file-if-exists=../../.env --watch --import tsx src/index.ts",
+    "start": "node --env-file-if-exists=../../.env --import tsx src/index.ts",
+    "build": "tsdown",
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test \"src/**/*.test.ts\""
+  },
+  "dependencies": {
+    "@hono/node-server": "^2.2.0",
+    "@randbemerkung/agent": "workspace:*",
+    "@randbemerkung/core": "workspace:*",
+    "@randbemerkung/db": "workspace:*",
+    "@randbemerkung/github": "workspace:*",
+    "better-sqlite3": "^13.2.0",
+    "hono": "^5.0.6",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "tsdown": "^0.23.13",
+    "tsx": "^4.23.16"
+  }
+}

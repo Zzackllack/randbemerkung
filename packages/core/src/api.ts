@@ -1,0 +1,136 @@
+import { z } from 'zod'
+import { reviewFindingSchema, reviewSettingsSchema } from './review'
+
+export const installationDtoSchema = z.object({
+  id: z.number().int(),
+  accountLogin: z.string(),
+  accountType: z.string(),
+  allowed: z.boolean(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+})
+export type InstallationDto = z.infer<typeof installationDtoSchema>
+
+export const reviewRunSummarySchema = z.object({
+  id: z.string(),
+  installationId: z.number().int(),
+  repoFullName: z.string(),
+  prNumber: z.number().int(),
+  prTitle: z.string(),
+  prAuthor: z.string(),
+  headSha: z.string(),
+  baseSha: z.string(),
+  trigger: z.string(),
+  status: z.enum(['queued', 'running', 'completed', 'failed']),
+  verdict: z.enum(['approve', 'request_changes', 'comment']).nullable(),
+  summary: z.string().nullable(),
+  model: z.string(),
+  checkRunId: z.number().int().nullable(),
+  checkConclusion: z.enum(['success', 'failure', 'neutral']).nullable(),
+  reviewId: z.number().int().nullable(),
+  reviewUrl: z.string().nullable(),
+  error: z.string().nullable(),
+  createdAt: z.string(),
+  startedAt: z.string().nullable(),
+  finishedAt: z.string().nullable(),
+})
+export type ReviewRunSummaryDto = z.infer<typeof reviewRunSummarySchema>
+
+export const storedFindingDtoSchema = reviewFindingSchema.extend({
+  id: z.number().int(),
+  runId: z.string(),
+  startLine: z.number().int().nullable(),
+  title: z.string().nullable(),
+  body: z.string(),
+  anchored: z.boolean(),
+  createdAt: z.string(),
+})
+export type StoredFindingDto = z.infer<typeof storedFindingDtoSchema>
+
+export const reviewRunDetailSchema = reviewRunSummarySchema.extend({
+  findings: z.array(storedFindingDtoSchema),
+})
+export type ReviewRunDetailDto = z.infer<typeof reviewRunDetailSchema>
+
+export const runCountsSchema = z.object({
+  total: z.number().int(),
+  queued: z.number().int(),
+  running: z.number().int(),
+  completed: z.number().int(),
+  failed: z.number().int(),
+})
+
+export const runtimeInfoSchema = z.object({
+  mode: z.enum(['demo', 'production']),
+  agentRunner: z.string(),
+  githubAppConfigured: z.boolean(),
+  webhookConfigured: z.boolean(),
+})
+export type RuntimeInfo = z.infer<typeof runtimeInfoSchema>
+
+export const overviewSchema = z.object({
+  counts: runCountsSchema,
+  installations: z.object({
+    total: z.number().int(),
+    allowed: z.number().int(),
+  }),
+  recentRuns: z.array(reviewRunSummarySchema),
+  runtime: runtimeInfoSchema,
+  models: z.array(z.string()),
+})
+export type OverviewDto = z.infer<typeof overviewSchema>
+
+export const modelInfoSchema = z.object({
+  id: z.string(),
+  label: z.string(),
+})
+export type ModelInfo = z.infer<typeof modelInfoSchema>
+
+export const modelCatalogSchema = z.object({
+  models: z.array(modelInfoSchema),
+  source: z.enum(['catalog', 'configured', 'fallback']),
+})
+export type ModelCatalogDto = z.infer<typeof modelCatalogSchema>
+
+export const updateSettingsInputSchema = reviewSettingsSchema
+export type UpdateSettingsInput = z.infer<typeof updateSettingsInputSchema>
+
+export const setInstallationAllowedInputSchema = z.object({
+  id: z.number().int().positive(),
+  allowed: z.boolean(),
+})
+
+export const reviewRunListSchema = z.object({
+  runs: z.array(reviewRunSummarySchema),
+})
+export type ReviewRunListDto = z.infer<typeof reviewRunListSchema>
+
+export const installationListSchema = z.object({
+  installations: z.array(installationDtoSchema),
+})
+export type InstallationListDto = z.infer<typeof installationListSchema>
+
+export const installationEnvelopeSchema = z.object({
+  installation: installationDtoSchema,
+})
+
+export const settingsEnvelopeSchema = z.object({
+  settings: reviewSettingsSchema,
+})
+export type SettingsEnvelopeDto = z.infer<typeof settingsEnvelopeSchema>
+
+export const retryRunEnvelopeSchema = z.object({
+  run: reviewRunSummarySchema,
+})
+
+export const simulatePrEnvelopeSchema = z.object({
+  status: z.enum(['queued', 'ignored']),
+  runId: z.string().optional(),
+  reason: z.string().optional(),
+})
+export type SimulatePrEnvelope = z.infer<typeof simulatePrEnvelopeSchema>
+
+export const apiErrorSchema = z.object({
+  error: z.string(),
+  details: z.unknown().optional(),
+})

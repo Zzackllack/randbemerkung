@@ -1,0 +1,318 @@
+import type { ReviewSettings } from '@randbemerkung/core'
+import type { AnyFieldApi } from '@tanstack/react-form'
+import { useForm } from '@tanstack/react-form'
+import {
+  useMutation,
+  useQueryClient,
+  useSuspenseQuery,
+} from '@tanstack/react-query'
+import { createFileRoute } from '@tanstack/react-router'
+import { Check, Save } from 'lucide-react'
+import { useState } from 'react'
+import { modelsQueryOptions, settingsQueryOptions } from '@/lib/queries'
+import { saveSettings } from '@/server/functions'
+
+export const Route = createFileRoute('/settings')({
+  head: () => ({
+    meta: [{ title: 'Settings · Randbemerkung' }],
+  }),
+  loader: ({ context }) =>
+    Promise.all([
+      context.queryClient.ensureQueryData(settingsQueryOptions()),
+      context.queryClient.ensureQueryData(modelsQueryOptions()),
+    ]),
+  component: SettingsPage,
+})
+
+function SettingsPage() {
+  const settings = useSuspenseQuery(settingsQueryOptions()).data
+  const models = useSuspenseQuery(modelsQueryOptions()).data
+  const queryClient = useQueryClient()
+  const [message, setMessage] = useState<{
+    kind: 'ok' | 'error'
+    text: string
+  } | null>(null)
+
+  const mutation = useMutation({
+    mutationFn: (values: ReviewSettings) => saveSettings({ data: values }),
+    onSuccess: async (saved) => {
+      queryClient.setQueryData(settingsQueryOptions().queryKey, saved)
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['overview'] }),
+        queryClient.invalidateQueries({ queryKey: ['models'] }),
+      ])
+    },
+  })
+
+  const form = useForm({
+    defaultValues: settings,
+    onSubmit: async ({ value }) => {
+      setMessage(null)
+      try {
+        const saved = await mutation.mutateAsync(value)
+        setMessage({
+          kind: 'ok',
+          text: `Settings saved. Default model: ${saved.defaultModel}`,
+        })
+      } catch (error) {
+        setMessage({
+          kind: 'error',
+          text:
+            error instanceof Error ? error.message : 'Could not save settings.',
+        })
+      }
+    },
+  })
+
+  const modelIds = [
+    ...new Set([
+      settings.defaultModel,
+      ...models.models.map((model) => model.id),
+    ]),
+  ]
+
+  return (
+    <div className="space-y-6">
+      <header>
+        <p className="eyebrow">Behaviour</p>
+        <h1 className="page-title mt-1">Settings</h1>
+        <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted">
+          Control the default model, check name, and which pull requests are
+          eligible for review. Changes apply to newly queued runs.
+        </p>
+      </header>
+
+      <form
+        className="space-y-5"
+        onSubmit={(event) => {
+          event.preventDefault()
+          event.stopPropagation()
+          void form.handleSubmit()
+        }}
+      >
+        <section className="card p-5 sm:p-6">
+          <h2 className="font-display text-2xl text-ink">Review defaults</h2>
+          <p className="mt-1 text-xs text-muted">
+            Model catalog source:{' '}
+            <span className="font-medium">{models.source}</span>
+          </p>
+
+          <div className="mt-5 grid gap-5 sm:grid-cols-2">
+            <form.Field
+              name="defaultModel"
+              validators={{
+                onChange: ({ value }) =>
+                  value.trim() === '' ? 'Select a model' : undefined,
+              }}
+            >
+              {(field) => (
+                <div>
+                  <label htmlFor={field.name} className="label">
+                    Default review model
+                  </label>
+                  <select
+                    id={field.name}
+                    name={field.name}
+                    className="input mt-2"
+                    value={field.state.value}
+                    onBlur={field.handleBlur}
+                    onChange={(event) => field.handleChange(event.target.value)}
+                  >
+                    {modelIds.map((id) => (
+                      <option key={id} value={id}>
+                        {id}
+                      </option>
+                    ))}
+                  </select>
+                  <FieldError field={field} />
+                  <p className="hint mt-2">
+                    Models are discovered from <code>MODEL_CATALOG_URL</code>{' '}
+                    (OpenAI-compatible <code>/v1/models</code>). Until
+                    configured, only the environment fallback is shown.
+                  </p>
+                </div>
+              )}
+            </form.Field>
+
+            <form.Field
+              name="checkName"
+              validators={{
+                onChange: ({ value }) => {
+                  const trimmed = value.trim()
+                  if (trimmed === '') return 'Check name is required'
+                  if (trimmed.length > 64) return 'Use at most 64 characters'
+                  return undefined
+                },
+              }}
+            >
+              {(field) => (
+                <div>
+                  <label htmlFor={field.name} className="label">
+                    Check run name
+                  </label>
+                  <input
+                    id={field.name}
+                    name={field.name}
+                    className="input mt-2"
+                    value={field.state.value}
+                    onBlur={field.handleBlur}
+                    onChange={(event) => field.handleChange(event.target.value)}
+                  />
+                  <FieldError field={field} />
+                  <p className="hint mt-2">
+                    The status check visible on pull requests. Defaults to{' '}
+                    <code>Randbemerkung</code> and can be white-labelled.
+                  </p>
+                </div>
+              )}
+            </form.Field>
+          </div>
+        </section>
+
+        <section className="card p-5 sm:p-6">
+          <h2 className="font-display text-2xl text-ink">
+            Verdict and triggers
+          </h2>
+          <p className="mt-1 text-xs leading-relaxed text-muted">
+            Drafts, forks and bot authors are skipped by default. Fork reviews
+            execute untrusted code, so enable them only with a hardened runtime.
+          </p>
+
+          <div className="mt-4 divide-y divide-line">
+            <form.Field name="blockOnRequestChanges">
+              {(field) => (
+                <BooleanField
+                  field={field}
+                  label="Block merge on request-changes verdicts"
+                  description="When enabled, request_changes is submitted as a real Request changes review and the check run fails. When disabled, it becomes a comment with a passing check."
+                />
+              )}
+            </form.Field>
+            <form.Field name="reviewDrafts">
+              {(field) => (
+                <BooleanField
+                  field={field}
+                  label="Review draft pull requests"
+                  description="Off by default. Draft PRs are reviewed when they become ready for review instead."
+                />
+              )}
+            </form.Field>
+            <form.Field name="reviewForks">
+              {(field) => (
+                <BooleanField
+                  field={field}
+                  label="Review pull requests from forks"
+                  description="Off by default because fork authors can influence code executed by the review agent."
+                />
+              )}
+            </form.Field>
+            <form.Field name="reviewBots">
+              {(field) => (
+                <BooleanField
+                  field={field}
+                  label="Review pull requests authored by bots"
+                  description="Off by default to avoid automation loops between agents."
+                />
+              )}
+            </form.Field>
+          </div>
+        </section>
+
+        <div className="flex flex-wrap items-center gap-3">
+          <form.Subscribe
+            selector={(state) => [state.canSubmit, state.isSubmitting] as const}
+          >
+            {([canSubmit, isSubmitting]) => (
+              <button
+                type="submit"
+                className="btn btn-primary"
+                disabled={!canSubmit || isSubmitting || mutation.isPending}
+              >
+                {mutation.isPending || isSubmitting ? (
+                  <Save aria-hidden="true" className="size-4 animate-pulse" />
+                ) : (
+                  <Save aria-hidden="true" className="size-4" />
+                )}
+                {mutation.isPending || isSubmitting
+                  ? 'Saving…'
+                  : 'Save settings'}
+              </button>
+            )}
+          </form.Subscribe>
+          <button
+            type="button"
+            className="btn"
+            disabled={mutation.isPending}
+            onClick={() => {
+              form.reset()
+              setMessage(null)
+            }}
+          >
+            Reset form
+          </button>
+          {message ? (
+            <p
+              role="status"
+              className={
+                message.kind === 'ok'
+                  ? 'inline-flex items-center gap-1.5 text-sm text-good'
+                  : 'text-sm text-bad'
+              }
+            >
+              {message.kind === 'ok' ? (
+                <Check aria-hidden="true" className="size-4" />
+              ) : null}
+              {message.text}
+            </p>
+          ) : null}
+        </div>
+      </form>
+    </div>
+  )
+}
+
+function FieldError({ field }: { field: AnyFieldApi }) {
+  if (field.state.meta.isValid || !field.state.meta.isTouched) return null
+  const errors = field.state.meta.errors
+    .map((error) =>
+      typeof error === 'string'
+        ? error
+        : error && typeof error === 'object' && 'message' in error
+          ? String(error.message)
+          : '',
+    )
+    .filter(Boolean)
+  return (
+    <p role="alert" className="mt-1.5 text-xs text-bad">
+      {errors.join(', ')}
+    </p>
+  )
+}
+
+function BooleanField({
+  field,
+  label,
+  description,
+}: {
+  field: AnyFieldApi
+  label: string
+  description: string
+}) {
+  return (
+    <label className="flex cursor-pointer items-start gap-3 py-4">
+      <input
+        type="checkbox"
+        className="mt-0.5 size-4 accent-[var(--color-accent)]"
+        checked={Boolean(field.state.value)}
+        onBlur={field.handleBlur}
+        onChange={(event) => field.handleChange(event.target.checked)}
+      />
+      <span>
+        <span className="block text-sm font-medium text-ink">{label}</span>
+        <span className="mt-0.5 block text-xs leading-relaxed text-muted">
+          {description}
+        </span>
+      </span>
+    </label>
+  )
+}

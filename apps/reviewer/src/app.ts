@@ -1,0 +1,243 @@
+import { timingSafeEqual } from 'node:crypto'
+import type { GitHubGateway } from '@randbemerkung/core'
+import {
+  normalizeInstallationWebhook,
+  normalizePullRequestWebhook,
+} from '@randbemerkung/github'
+import { type Context, Hono } from 'hono'
+import { HTTPException } from 'hono/http-exception'
+import { ZodError, z } from 'zod'
+import type { AppConfig } from './config'
+import type { Logger } from './logger'
+import type { RunQueue } from './queue'
+import type { ReviewService } from './service'
+
+const setInstallationAllowedBodySchema = z.object({
+  allowed: z.boolean(),
+})
+
+const simulateBodySchema = z.object({
+  title: z.string().trim().min(1).max(200).optional(),
+  draft: z.boolean().optional(),
+  fork: z.boolean().optional(),
+})
+
+export interface AppDependencies {
+  config: AppConfig
+  service: ReviewService
+  queue: RunQueue
+  github: GitHubGateway
+  logger: Logger
+}
+
+export function createApp(deps: AppDependencies): Hono {
+  const { config, service, queue, github, logger } = deps
+  const app = new Hono()
+
+  app.get('/healthz', (c) =>
+    c.json({
+      ok: true,
+      mode: config.mode,
+    }),
+  )
+
+  app.use('/api/*', async (c, next) => {
+    if (config.dashboardApiToken) {
+      const provided = readBearer(c.req.header('authorization'))
+      if (!safeEqual(provided, config.dashboardApiToken)) {
+        return c.json({ error: 'Unauthorized' }, 401)
+      }
+    }
+    await next()
+  })
+
+  app.post('/webhooks/github', async (c) => {
+    if (config.mode !== 'production') {
+      return c.json(
+        {
+          error: 'webhooks_disabled',
+          message: 'GitHub webhooks are only accepted in production mode',
+        },
+        503,
+      )
+    }
+
+    const raw = await c.req.text()
+    if (raw.length > 2_000_000) {
+      return c.json({ error: 'Payload too large' }, 413)
+    }
+
+    const signature = c.req.header('x-hub-signature-256') ?? ''
+    const eventName = c.req.header('x-github-event')
+    const deliveryId = c.req.header('x-github-delivery')
+    if (!eventName || !deliveryId) {
+      throw new HTTPException(400, {
+        message: 'Missing X-GitHub-Event or X-GitHub-Delivery header',
+      })
+    }
+    if (!(await github.verifyWebhook(raw, signature))) {
+      throw new HTTPException(401, { message: 'Invalid webhook signature' })
+    }
+
+    if (eventName === 'ping') {
+      return c.json({ ok: true })
+    }
+
+    let payload: unknown
+    try {
+      payload = JSON.parse(raw)
+    } catch {
+      throw new HTTPException(400, { message: 'Invalid JSON body' })
+    }
+
+    if (eventName === 'pull_request') {
+      const event = normalizePullRequestWebhook(deliveryId, payload)
+      const outcome = await service.handlePullRequestEvent(event)
+      if (outcome.status === 'queued') {
+        queue.enqueue(outcome.runId)
+        return c.json({ status: 'queued', runId: outcome.runId }, 202)
+      }
+      return c.json({ status: 'ignored', reason: outcome.reason }, 202)
+    }
+
+    if (eventName === 'installation') {
+      const event = normalizeInstallationWebhook(payload)
+      await service.handleInstallationEvent(event)
+      return c.json({ status: 'ok' }, 202)
+    }
+
+    return c.json({ status: 'ignored', reason: 'unsupported_event' }, 202)
+  })
+
+  app.get('/api/overview', async (c) => c.json(await service.getOverview()))
+
+  app.get('/api/runs', async (c) => {
+    const rawLimit = c.req.query('limit')
+    const limit = rawLimit === undefined ? 100 : Number(rawLimit)
+    if (!Number.isInteger(limit) || limit < 1 || limit > 200) {
+      throw new HTTPException(400, {
+        message: 'limit must be an integer between 1 and 200',
+      })
+    }
+    return c.json({ runs: await service.listRuns(limit) })
+  })
+
+  app.get('/api/runs/:id', async (c) => {
+    const run = await service.getRun(c.req.param('id'))
+    if (!run) throw new HTTPException(404, { message: 'Run not found' })
+    return c.json(run)
+  })
+
+  app.post('/api/runs/:id/retry', async (c) => {
+    const run = await service.createRetry(c.req.param('id'))
+    if (!run) throw new HTTPException(404, { message: 'Run not found' })
+    queue.enqueue(run.id)
+    return c.json({ run }, 202)
+  })
+
+  app.get('/api/installations', async (c) =>
+    c.json({ installations: await service.listInstallations() }),
+  )
+
+  app.patch('/api/installations/:id', async (c) => {
+    const id = parsePositiveInt(c.req.param('id'), 'installation id')
+    const body = setInstallationAllowedBodySchema.parse(await readJson(c))
+    const installation = await service.setInstallationAllowed(id, body.allowed)
+    if (!installation) {
+      throw new HTTPException(404, { message: 'Installation not found' })
+    }
+    return c.json({ installation })
+  })
+
+  app.get('/api/settings', async (c) =>
+    c.json({ settings: await service.getSettings() }),
+  )
+
+  app.put('/api/settings', async (c) => {
+    const body = await readJson(c)
+    const settings = await service.updateSettings(body)
+    return c.json({ settings })
+  })
+
+  app.get('/api/models', async (c) => c.json(await service.getModels()))
+
+  app.post('/api/demo/simulate', async (c) => {
+    if (config.mode !== 'demo') {
+      throw new HTTPException(404, { message: 'Demo mode is disabled' })
+    }
+    const raw = await c.req.text()
+    const body =
+      raw.trim() === '' ? {} : simulateBodySchema.parse(parseJson(raw))
+    const outcome = await service.simulateDemoPullRequest(body)
+    if (outcome.status === 'queued') {
+      queue.enqueue(outcome.runId)
+      return c.json({ status: 'queued', runId: outcome.runId }, 202)
+    }
+    return c.json({ status: 'ignored', reason: outcome.reason }, 202)
+  })
+
+  app.notFound((c) => c.json({ error: 'Not found' }, 404))
+
+  app.onError((error, c) => {
+    if (error instanceof HTTPException) {
+      return c.json({ error: error.message }, error.status)
+    }
+    if (error instanceof ZodError) {
+      return c.json(
+        {
+          error: 'Invalid request',
+          details: error.issues.map((issue) => ({
+            path: issue.path.map(String).join('.'),
+            message: issue.message,
+          })),
+        },
+        400,
+      )
+    }
+    logger.error('http_error', {
+      method: c.req.method,
+      path: c.req.path,
+      error: error instanceof Error ? error.message : String(error),
+    })
+    return c.json({ error: 'Internal server error' }, 500)
+  })
+
+  return app
+}
+
+function readBearer(header: string | undefined): string {
+  if (!header) return ''
+  const match = /^Bearer\s+(.+)$/i.exec(header)
+  return match?.[1] ?? ''
+}
+
+function safeEqual(provided: string, expected: string): boolean {
+  const left = Buffer.from(provided)
+  const right = Buffer.from(expected)
+  if (left.length !== right.length) return false
+  return timingSafeEqual(left, right)
+}
+
+function parsePositiveInt(value: string, label: string): number {
+  if (!/^\d+$/.test(value)) {
+    throw new HTTPException(400, { message: `Invalid ${label}` })
+  }
+  const parsed = Number(value)
+  if (!Number.isSafeInteger(parsed) || parsed <= 0) {
+    throw new HTTPException(400, { message: `Invalid ${label}` })
+  }
+  return parsed
+}
+
+async function readJson(c: Context): Promise<unknown> {
+  const raw = await c.req.text()
+  return parseJson(raw)
+}
+
+function parseJson(raw: string): unknown {
+  try {
+    return JSON.parse(raw)
+  } catch {
+    throw new HTTPException(400, { message: 'Invalid JSON body' })
+  }
+}

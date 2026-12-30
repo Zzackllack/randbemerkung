@@ -1,5 +1,12 @@
 import { timingSafeEqual } from 'node:crypto'
-import type { GitHubGateway } from '@randbemerkung/core'
+import {
+  AUDIT_ACTOR_EMAIL_HEADER,
+  AUDIT_ACTOR_ID_HEADER,
+  AUDIT_ACTOR_ROLE_HEADER,
+  type AuditActor,
+  auditActorSchema,
+  type GitHubGateway,
+} from '@randbemerkung/core'
 import {
   normalizeInstallationWebhook,
   normalizePullRequestWebhook,
@@ -30,9 +37,15 @@ export interface AppDependencies {
   logger: Logger
 }
 
-export function createApp(deps: AppDependencies): Hono {
+interface AuditActorEnv {
+  Variables: {
+    auditActor: AuditActor | undefined
+  }
+}
+
+export function createApp(deps: AppDependencies): Hono<AuditActorEnv> {
   const { config, service, queue, github, logger } = deps
-  const app = new Hono()
+  const app = new Hono<AuditActorEnv>()
 
   app.get('/healthz', (c) =>
     c.json({
@@ -48,6 +61,9 @@ export function createApp(deps: AppDependencies): Hono {
         return c.json({ error: 'Unauthorized' }, 401)
       }
     }
+    // Actor headers are BFF metadata only, never an authorization signal.
+    // Anyone holding the dashboard bearer token can set them.
+    c.set('auditActor', parseAuditActor(c))
     await next()
   })
 
@@ -129,7 +145,7 @@ export function createApp(deps: AppDependencies): Hono {
   })
 
   app.post('/api/runs/:id/retry', async (c) => {
-    const run = await service.createRetry(c.req.param('id'))
+    const run = await service.createRetry(c.req.param('id'), getAuditActor(c))
     if (!run) throw new HTTPException(404, { message: 'Run not found' })
     queue.enqueue(run.id)
     return c.json({ run }, 202)
@@ -142,7 +158,11 @@ export function createApp(deps: AppDependencies): Hono {
   app.patch('/api/installations/:id', async (c) => {
     const id = parsePositiveInt(c.req.param('id'), 'installation id')
     const body = setInstallationAllowedBodySchema.parse(await readJson(c))
-    const installation = await service.setInstallationAllowed(id, body.allowed)
+    const installation = await service.setInstallationAllowed(
+      id,
+      body.allowed,
+      getAuditActor(c),
+    )
     if (!installation) {
       throw new HTTPException(404, { message: 'Installation not found' })
     }
@@ -157,7 +177,7 @@ export function createApp(deps: AppDependencies): Hono {
 
   app.put('/api/settings', async (c) => {
     const body = await readJson(c)
-    const settings = await service.updateSettings(body)
+    const settings = await service.updateSettings(body, getAuditActor(c))
     return c.json({ settings })
   })
 
@@ -170,7 +190,10 @@ export function createApp(deps: AppDependencies): Hono {
     const raw = await c.req.text()
     const body =
       raw.trim() === '' ? {} : simulateBodySchema.parse(parseJson(raw))
-    const outcome = await service.simulateDemoPullRequest(body)
+    const outcome = await service.simulateDemoPullRequest(
+      body,
+      getAuditActor(c),
+    )
     if (outcome.status === 'queued') {
       queue.enqueue(outcome.runId)
       return c.json({ status: 'queued', runId: outcome.runId }, 202)
@@ -204,6 +227,24 @@ export function createApp(deps: AppDependencies): Hono {
   })
 
   return app
+}
+
+function parseAuditActor(c: Context<AuditActorEnv>): AuditActor | undefined {
+  const id = c.req.header(AUDIT_ACTOR_ID_HEADER)
+  const email = c.req.header(AUDIT_ACTOR_EMAIL_HEADER)
+  const role = c.req.header(AUDIT_ACTOR_ROLE_HEADER)
+  if (id === undefined && email === undefined && role === undefined)
+    return undefined
+  const parsed = auditActorSchema.safeParse({ id, email, role })
+  if (!parsed.success) {
+    // Deliberately generic: never echo header values back to the caller.
+    throw new HTTPException(400, { message: 'Invalid actor headers' })
+  }
+  return parsed.data
+}
+
+function getAuditActor(c: Context<AuditActorEnv>): AuditActor | undefined {
+  return c.get('auditActor')
 }
 
 function readBearer(header: string | undefined): string {

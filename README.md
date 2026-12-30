@@ -209,8 +209,9 @@ scaling beyond one worker. Post-v1 roadmap: native OpenCode provider
 integration instead of the mandatory OpenAI-compatible relay, configurable web
 search/internet egress via a loopback-safe proxy, trusted/hardened run
 modes and allowlists, conversational review replies on GitHub threads, scoped
-review memory with an audit UI, and slimmer split runner/worker images
-(`minimal`, `minimal-dev`, `dind-base`) — tracked in
+review memory with an audit UI, slimmer split runner/worker images
+(`minimal`, `minimal-dev`, `dind-base`), and portable app-level web
+authentication/SSO — tracked in
 [TODO.md](TODO.md#post-v1-roadmap-agreed-direction-not-started).
 
 ## License

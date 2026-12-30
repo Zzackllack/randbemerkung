@@ -16,7 +16,8 @@ COPY packages/github/package.json packages/github/package.json
 RUN pnpm install --frozen-lockfile
 
 COPY . .
-RUN pnpm --filter @randbemerkung/web build
+RUN pnpm --filter @randbemerkung/web build \
+ && pnpm --filter @randbemerkung/web deploy --prod /prod/web
 
 FROM node:24-bookworm-slim AS runtime
 WORKDIR /app
@@ -25,12 +26,19 @@ ENV NODE_ENV=production \
     HOST=0.0.0.0 \
     PORT=3000
 
-COPY --from=build --chown=node:node /app/apps/web/.output ./.output
+RUN mkdir -p /data \
+ && chown -R node:node /data /app
+
+COPY --from=build --chown=node:node /prod/web /app
+COPY --from=build --chown=node:node /app/apps/web/.output /app/.output
+COPY --from=build --chown=node:node /app/apps/web/dist/cli/create-admin.mjs /app/create-admin.mjs
+COPY --from=build --chown=node:node /app/apps/web/drizzle /app/migrations
 
 USER node
 EXPOSE 3000
+VOLUME ["/data"]
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
-  CMD node -e "fetch('http://127.0.0.1:3000/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+  CMD node -e "fetch('http://127.0.0.1:3000/login').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 
 CMD ["node", ".output/server/index.mjs"]

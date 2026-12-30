@@ -9,7 +9,7 @@ import {
   Scripts,
 } from '@tanstack/react-router'
 import { TanStackRouterDevtools } from '@tanstack/react-router-devtools'
-import { AppShell } from '@/components/app-shell'
+import { getAuthState } from '@/server/auth-functions'
 import appCss from '@/styles/app.css?url'
 
 export const Route = createRootRouteWithContext<{
@@ -31,6 +31,13 @@ export const Route = createRootRouteWithContext<{
       { rel: 'icon', href: '/favicon.svg', type: 'image/svg+xml' },
     ],
   }),
+  headers: () => ({
+    'Cache-Control': 'private, no-store',
+  }),
+  beforeLoad: async () => {
+    const authState = await getAuthState()
+    return { authState }
+  },
   component: RootComponent,
   errorComponent: RootError,
   notFoundComponent: NotFound,
@@ -51,7 +58,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
         <HeadContent />
       </head>
       <body>
-        <AppShell>{children}</AppShell>
+        {children}
         {import.meta.env.DEV ? (
           <>
             <TanStackRouterDevtools position="bottom-right" />
@@ -67,7 +74,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
 function RootError({ error }: ErrorComponentProps) {
   return (
     <RootDocument>
-      <div className="mx-auto max-w-xl py-16">
+      <div className="mx-auto max-w-xl px-4 py-16">
         <div className="card p-7">
           <p className="eyebrow">Connection problem</p>
           <h1 className="mt-2 font-display text-3xl text-ink">
@@ -76,7 +83,7 @@ function RootError({ error }: ErrorComponentProps) {
           <p className="mt-3 text-sm leading-relaxed text-muted">
             {error instanceof Error
               ? error.message
-              : 'An unexpected error occurred while loading data from the reviewer backend.'}
+              : 'An unexpected error occurred while loading data.'}
           </p>
           <div className="mt-5 flex flex-wrap gap-2">
             <Link to="/" className="btn btn-primary">
@@ -91,11 +98,11 @@ function RootError({ error }: ErrorComponentProps) {
             </button>
           </div>
           <p className="mt-5 text-xs leading-relaxed text-muted">
-            Make sure the reviewer backend is running and{' '}
+            Make sure the reviewer backend is running,{' '}
             <code className="rounded bg-paper px-1.5 py-0.5">
               REVIEWER_API_URL
             </code>{' '}
-            points at it.
+            points at it, and your web auth configuration is valid.
           </p>
         </div>
       </div>
@@ -105,7 +112,7 @@ function RootError({ error }: ErrorComponentProps) {
 
 function NotFound() {
   return (
-    <div className="mx-auto max-w-xl py-16">
+    <div className="mx-auto max-w-xl px-4 py-16">
       <div className="card p-7">
         <p className="eyebrow">404</p>
         <h1 className="mt-2 font-display text-3xl text-ink">

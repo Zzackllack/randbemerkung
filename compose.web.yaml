@@ -1,5 +1,6 @@
 # Frontend stack. Deploy separately from the backend, e.g. on its own Coolify
-# resource, using the published image via WEB_IMAGE.
+# resource, using the published image via WEB_IMAGE. Auth data lives in its own
+# SQLite volume; back up the web-auth volume together with the reviewer volume.
 name: randbemerkung-web
 
 services:
@@ -16,9 +17,31 @@ services:
       PORT: "3000"
       REVIEWER_API_URL: ${REVIEWER_API_URL:?Set REVIEWER_API_URL to the reviewer backend}
       REVIEWER_API_TOKEN: ${REVIEWER_API_TOKEN:?Set REVIEWER_API_TOKEN}
+      AUTH_DATABASE_PATH: /data/auth.db
+      AUTH_MIGRATIONS_DIR: /app/migrations
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?Set BETTER_AUTH_SECRET (at least 32 characters)}
+      BETTER_AUTH_URL: ${BETTER_AUTH_URL:?Set BETTER_AUTH_URL to the public web origin}
+      AUTH_TRUSTED_ORIGINS: ${AUTH_TRUSTED_ORIGINS:-}
+      AUTH_LOCAL_ADMIN_ENABLED: ${AUTH_LOCAL_ADMIN_ENABLED:-false}
+      AUTH_ALLOWED_EMAILS: ${AUTH_ALLOWED_EMAILS:-}
+      AUTH_ALLOWED_DOMAINS: ${AUTH_ALLOWED_DOMAINS:-}
+      AUTH_ALLOWED_GITHUB_LOGINS: ${AUTH_ALLOWED_GITHUB_LOGINS:-}
+      AUTH_ADMIN_EMAILS: ${AUTH_ADMIN_EMAILS:-}
+      AUTH_OIDC_ISSUER: ${AUTH_OIDC_ISSUER:-}
+      AUTH_OIDC_DISCOVERY_URL: ${AUTH_OIDC_DISCOVERY_URL:-}
+      AUTH_OIDC_CLIENT_ID: ${AUTH_OIDC_CLIENT_ID:-}
+      AUTH_OIDC_CLIENT_SECRET: ${AUTH_OIDC_CLIENT_SECRET:-}
+      AUTH_OIDC_DISPLAY_NAME: ${AUTH_OIDC_DISPLAY_NAME:-}
+      AUTH_OIDC_ID: ${AUTH_OIDC_ID:-}
+      AUTH_OIDC_SCOPES: ${AUTH_OIDC_SCOPES:-}
+      AUTH_GITHUB_CLIENT_ID: ${AUTH_GITHUB_CLIENT_ID:-}
+      AUTH_GITHUB_CLIENT_SECRET: ${AUTH_GITHUB_CLIENT_SECRET:-}
+    volumes:
+      - web-auth:/data
     ports:
-      # Default to loopback. Bind the NetBird IP or put Authentik / a reverse
-      # proxy in front before exposing the dashboard more widely.
+      # Default to loopback. Bind the NetBird IP or put a TLS reverse proxy in
+      # front before exposing the dashboard. Authentik can be used as the OIDC
+      # provider; forward-auth header trust is not used.
       - "${WEB_BIND_ADDRESS:-127.0.0.1}:${WEB_PORT:-3000}:3000"
     security_opt:
       - no-new-privileges:true
@@ -33,9 +56,12 @@ services:
           "CMD",
           "node",
           "-e",
-          "fetch('http://127.0.0.1:3000/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+          "fetch('http://127.0.0.1:3000/login').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
         ]
       interval: 30s
       timeout: 5s
       start_period: 15s
       retries: 3
+
+volumes:
+  web-auth:

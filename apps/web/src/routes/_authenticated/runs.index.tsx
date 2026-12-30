@@ -112,7 +112,7 @@ const columns: Array<ColumnDef<RunTableFeatures, ReviewRunSummaryDto>> = [
   },
 ]
 
-export const Route = createFileRoute('/runs/')({
+export const Route = createFileRoute('/_authenticated/runs/')({
   validateSearch: (search): RunsSearch => runsSearchSchema.parse(search),
   head: () => ({
     meta: [{ title: 'Reviews · Randbemerkung' }],

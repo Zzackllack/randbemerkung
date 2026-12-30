@@ -9,155 +9,235 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
-import { Route as IndexRouteImport } from './routes/index'
-import { Route as InstallationsRouteImport } from './routes/installations'
-import { Route as RunsRouteImport } from './routes/runs'
-import { Route as SettingsRouteImport } from './routes/settings'
-import { Route as RunsIndexRouteImport } from './routes/runs.index'
-import { Route as RunsRunIdRouteImport } from './routes/runs.$runId'
+import { Route as AuthenticatedRouteImport } from './routes/_authenticated'
+import { Route as LoginRouteImport } from './routes/login'
+import { Route as AuthenticatedIndexRouteImport } from './routes/_authenticated/index'
+import { Route as AuthenticatedInstallationsRouteImport } from './routes/_authenticated/installations'
+import { Route as AuthenticatedRunsRouteImport } from './routes/_authenticated/runs'
+import { Route as AuthenticatedSettingsRouteImport } from './routes/_authenticated/settings'
+import { Route as AuthenticatedRunsIndexRouteImport } from './routes/_authenticated/runs.index'
+import { Route as AuthenticatedRunsRunIdRouteImport } from './routes/_authenticated/runs.$runId'
+import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 
-const IndexRoute = IndexRouteImport.update({
+const AuthenticatedRoute = AuthenticatedRouteImport.update({
+  id: '/_authenticated',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LoginRoute = LoginRouteImport.update({
+  id: '/login',
+  path: '/login',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AuthenticatedIndexRoute = AuthenticatedIndexRouteImport.update({
   id: '/',
   path: '/',
-  getParentRoute: () => rootRouteImport,
+  getParentRoute: () => AuthenticatedRoute,
 } as any)
-const InstallationsRoute = InstallationsRouteImport.update({
-  id: '/installations',
-  path: '/installations',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const RunsRoute = RunsRouteImport.update({
+const AuthenticatedInstallationsRoute =
+  AuthenticatedInstallationsRouteImport.update({
+    id: '/installations',
+    path: '/installations',
+    getParentRoute: () => AuthenticatedRoute,
+  } as any)
+const AuthenticatedRunsRoute = AuthenticatedRunsRouteImport.update({
   id: '/runs',
   path: '/runs',
-  getParentRoute: () => rootRouteImport,
+  getParentRoute: () => AuthenticatedRoute,
 } as any)
-const SettingsRoute = SettingsRouteImport.update({
+const AuthenticatedSettingsRoute = AuthenticatedSettingsRouteImport.update({
   id: '/settings',
   path: '/settings',
-  getParentRoute: () => rootRouteImport,
+  getParentRoute: () => AuthenticatedRoute,
 } as any)
-const RunsIndexRoute = RunsIndexRouteImport.update({
+const AuthenticatedRunsIndexRoute = AuthenticatedRunsIndexRouteImport.update({
   id: '/',
   path: '/',
-  getParentRoute: () => RunsRoute,
+  getParentRoute: () => AuthenticatedRunsRoute,
 } as any)
-const RunsRunIdRoute = RunsRunIdRouteImport.update({
+const AuthenticatedRunsRunIdRoute = AuthenticatedRunsRunIdRouteImport.update({
   id: '/$runId',
   path: '/$runId',
-  getParentRoute: () => RunsRoute,
+  getParentRoute: () => AuthenticatedRunsRoute,
+} as any)
+const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
+  id: '/api/auth/$',
+  path: '/api/auth/$',
+  getParentRoute: () => rootRouteImport,
 } as any)
 
 export interface FileRoutesByFullPath {
-  '/': typeof IndexRoute
-  '/installations': typeof InstallationsRoute
-  '/runs': typeof RunsRouteWithChildren
-  '/settings': typeof SettingsRoute
-  '/runs/$runId': typeof RunsRunIdRoute
-  '/runs/': typeof RunsIndexRoute
+  '/': typeof AuthenticatedIndexRoute
+  '/login': typeof LoginRoute
+  '/installations': typeof AuthenticatedInstallationsRoute
+  '/runs': typeof AuthenticatedRunsRouteWithChildren
+  '/settings': typeof AuthenticatedSettingsRoute
+  '/runs/$runId': typeof AuthenticatedRunsRunIdRoute
+  '/api/auth/$': typeof ApiAuthSplatRoute
+  '/runs/': typeof AuthenticatedRunsIndexRoute
 }
 export interface FileRoutesByTo {
-  '/': typeof IndexRoute
-  '/installations': typeof InstallationsRoute
-  '/settings': typeof SettingsRoute
-  '/runs/$runId': typeof RunsRunIdRoute
-  '/runs': typeof RunsIndexRoute
+  '/login': typeof LoginRoute
+  '/installations': typeof AuthenticatedInstallationsRoute
+  '/settings': typeof AuthenticatedSettingsRoute
+  '/': typeof AuthenticatedIndexRoute
+  '/runs/$runId': typeof AuthenticatedRunsRunIdRoute
+  '/api/auth/$': typeof ApiAuthSplatRoute
+  '/runs': typeof AuthenticatedRunsIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
-  '/': typeof IndexRoute
-  '/installations': typeof InstallationsRoute
-  '/runs': typeof RunsRouteWithChildren
-  '/settings': typeof SettingsRoute
-  '/runs/$runId': typeof RunsRunIdRoute
-  '/runs/': typeof RunsIndexRoute
+  '/_authenticated': typeof AuthenticatedRouteWithChildren
+  '/login': typeof LoginRoute
+  '/_authenticated/installations': typeof AuthenticatedInstallationsRoute
+  '/_authenticated/runs': typeof AuthenticatedRunsRouteWithChildren
+  '/_authenticated/settings': typeof AuthenticatedSettingsRoute
+  '/_authenticated/': typeof AuthenticatedIndexRoute
+  '/_authenticated/runs/$runId': typeof AuthenticatedRunsRunIdRoute
+  '/api/auth/$': typeof ApiAuthSplatRoute
+  '/_authenticated/runs/': typeof AuthenticatedRunsIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
-    '/' | '/installations' | '/runs' | '/settings' | '/runs/$runId' | '/runs/'
-  fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/installations' | '/settings' | '/runs/$runId' | '/runs'
-  id:
-    | '__root__'
     | '/'
+    | '/login'
     | '/installations'
     | '/runs'
     | '/settings'
     | '/runs/$runId'
+    | '/api/auth/$'
     | '/runs/'
+  fileRoutesByTo: FileRoutesByTo
+  to:
+    | '/login'
+    | '/installations'
+    | '/settings'
+    | '/'
+    | '/runs/$runId'
+    | '/api/auth/$'
+    | '/runs'
+  id:
+    | '__root__'
+    | '/_authenticated'
+    | '/login'
+    | '/_authenticated/installations'
+    | '/_authenticated/runs'
+    | '/_authenticated/settings'
+    | '/_authenticated/'
+    | '/_authenticated/runs/$runId'
+    | '/api/auth/$'
+    | '/_authenticated/runs/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
-  IndexRoute: typeof IndexRoute
-  InstallationsRoute: typeof InstallationsRoute
-  RunsRoute: typeof RunsRouteWithChildren
-  SettingsRoute: typeof SettingsRoute
+  AuthenticatedRoute: typeof AuthenticatedRouteWithChildren
+  LoginRoute: typeof LoginRoute
+  ApiAuthSplatRoute: typeof ApiAuthSplatRoute
 }
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
-    '/': {
-      id: '/'
+    '/_authenticated': {
+      id: '/_authenticated'
+      path: ''
+      fullPath: '/'
+      preLoaderRoute: typeof AuthenticatedRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/login': {
+      id: '/login'
+      path: '/login'
+      fullPath: '/login'
+      preLoaderRoute: typeof LoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/_authenticated/': {
+      id: '/_authenticated/'
       path: '/'
       fullPath: '/'
-      preLoaderRoute: typeof IndexRouteImport
-      parentRoute: typeof rootRouteImport
+      preLoaderRoute: typeof AuthenticatedIndexRouteImport
+      parentRoute: typeof AuthenticatedRoute
     }
-    '/installations': {
-      id: '/installations'
+    '/_authenticated/installations': {
+      id: '/_authenticated/installations'
       path: '/installations'
       fullPath: '/installations'
-      preLoaderRoute: typeof InstallationsRouteImport
-      parentRoute: typeof rootRouteImport
+      preLoaderRoute: typeof AuthenticatedInstallationsRouteImport
+      parentRoute: typeof AuthenticatedRoute
     }
-    '/runs': {
-      id: '/runs'
+    '/_authenticated/runs': {
+      id: '/_authenticated/runs'
       path: '/runs'
       fullPath: '/runs'
-      preLoaderRoute: typeof RunsRouteImport
-      parentRoute: typeof rootRouteImport
+      preLoaderRoute: typeof AuthenticatedRunsRouteImport
+      parentRoute: typeof AuthenticatedRoute
     }
-    '/settings': {
-      id: '/settings'
+    '/_authenticated/settings': {
+      id: '/_authenticated/settings'
       path: '/settings'
       fullPath: '/settings'
-      preLoaderRoute: typeof SettingsRouteImport
-      parentRoute: typeof rootRouteImport
+      preLoaderRoute: typeof AuthenticatedSettingsRouteImport
+      parentRoute: typeof AuthenticatedRoute
     }
-    '/runs/': {
-      id: '/runs/'
+    '/_authenticated/runs/': {
+      id: '/_authenticated/runs/'
       path: '/'
       fullPath: '/runs/'
-      preLoaderRoute: typeof RunsIndexRouteImport
-      parentRoute: typeof RunsRoute
+      preLoaderRoute: typeof AuthenticatedRunsIndexRouteImport
+      parentRoute: typeof AuthenticatedRunsRoute
     }
-    '/runs/$runId': {
-      id: '/runs/$runId'
+    '/_authenticated/runs/$runId': {
+      id: '/_authenticated/runs/$runId'
       path: '/$runId'
       fullPath: '/runs/$runId'
-      preLoaderRoute: typeof RunsRunIdRouteImport
-      parentRoute: typeof RunsRoute
+      preLoaderRoute: typeof AuthenticatedRunsRunIdRouteImport
+      parentRoute: typeof AuthenticatedRunsRoute
+    }
+    '/api/auth/$': {
+      id: '/api/auth/$'
+      path: '/api/auth/$'
+      fullPath: '/api/auth/$'
+      preLoaderRoute: typeof ApiAuthSplatRouteImport
+      parentRoute: typeof rootRouteImport
     }
   }
 }
 
-interface RunsRouteChildren {
-  RunsRunIdRoute: typeof RunsRunIdRoute
-  RunsIndexRoute: typeof RunsIndexRoute
+interface AuthenticatedRunsRouteChildren {
+  AuthenticatedRunsRunIdRoute: typeof AuthenticatedRunsRunIdRoute
+  AuthenticatedRunsIndexRoute: typeof AuthenticatedRunsIndexRoute
 }
 
-const RunsRouteChildren: RunsRouteChildren = {
-  RunsRunIdRoute: RunsRunIdRoute,
-  RunsIndexRoute: RunsIndexRoute,
+const AuthenticatedRunsRouteChildren: AuthenticatedRunsRouteChildren = {
+  AuthenticatedRunsRunIdRoute: AuthenticatedRunsRunIdRoute,
+  AuthenticatedRunsIndexRoute: AuthenticatedRunsIndexRoute,
 }
 
-const RunsRouteWithChildren = RunsRoute._addFileChildren(RunsRouteChildren)
+const AuthenticatedRunsRouteWithChildren =
+  AuthenticatedRunsRoute._addFileChildren(AuthenticatedRunsRouteChildren)
+
+interface AuthenticatedRouteChildren {
+  AuthenticatedInstallationsRoute: typeof AuthenticatedInstallationsRoute
+  AuthenticatedRunsRoute: typeof AuthenticatedRunsRouteWithChildren
+  AuthenticatedSettingsRoute: typeof AuthenticatedSettingsRoute
+  AuthenticatedIndexRoute: typeof AuthenticatedIndexRoute
+}
+
+const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
+  AuthenticatedInstallationsRoute: AuthenticatedInstallationsRoute,
+  AuthenticatedRunsRoute: AuthenticatedRunsRouteWithChildren,
+  AuthenticatedSettingsRoute: AuthenticatedSettingsRoute,
+  AuthenticatedIndexRoute: AuthenticatedIndexRoute,
+}
+
+const AuthenticatedRouteWithChildren = AuthenticatedRoute._addFileChildren(
+  AuthenticatedRouteChildren,
+)
 
 const rootRouteChildren: RootRouteChildren = {
-  IndexRoute: IndexRoute,
-  InstallationsRoute: InstallationsRoute,
-  RunsRoute: RunsRouteWithChildren,
-  SettingsRoute: SettingsRoute,
+  AuthenticatedRoute: AuthenticatedRouteWithChildren,
+  LoginRoute: LoginRoute,
+  ApiAuthSplatRoute: ApiAuthSplatRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

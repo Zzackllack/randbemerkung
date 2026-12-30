@@ -15,12 +15,14 @@ import {
   Sparkles,
 } from 'lucide-react'
 import { useState } from 'react'
+import { useActor } from '@/components/auth-context'
 import { ModeBadge, RunStatusBadge, VerdictBadge } from '@/components/badges'
+import { displayError } from '@/lib/errors'
 import { formatDateTime, formatModel } from '@/lib/format'
 import { overviewQueryOptions } from '@/lib/queries'
 import { simulatePr } from '@/server/functions'
 
-export const Route = createFileRoute('/')({
+export const Route = createFileRoute('/_authenticated/')({
   head: () => ({
     meta: [{ title: 'Overview · Randbemerkung' }],
   }),
@@ -30,6 +32,8 @@ export const Route = createFileRoute('/')({
 })
 
 function OverviewPage() {
+  const actor = useActor()
+  const isAdmin = actor.role === 'admin'
   const overview = useSuspenseQuery(overviewQueryOptions()).data
   const queryClient = useQueryClient()
   const navigate = useNavigate()
@@ -56,9 +60,7 @@ function OverviewPage() {
       )
     },
     onError: (error) => {
-      setSimulateNotice(
-        error instanceof Error ? error.message : 'Could not simulate a PR.',
-      )
+      setSimulateNotice(displayError(error, 'Could not simulate a PR.'))
     },
   })
 
@@ -77,7 +79,7 @@ function OverviewPage() {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <ModeBadge mode={runtime.mode} />
-          {runtime.mode === 'demo' ? (
+          {runtime.mode === 'demo' && isAdmin ? (
             <button
               type="button"
               className="btn btn-primary"

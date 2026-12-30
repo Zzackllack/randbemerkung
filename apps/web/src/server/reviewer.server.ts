@@ -1,4 +1,8 @@
 import {
+  AUDIT_ACTOR_EMAIL_HEADER,
+  AUDIT_ACTOR_ID_HEADER,
+  AUDIT_ACTOR_ROLE_HEADER,
+  type AuditActor,
   installationEnvelopeSchema,
   installationListSchema,
   type ModelCatalogDto,
@@ -37,13 +41,23 @@ function reviewerConnection(): { baseUrl: string; token: string | undefined } {
   return { baseUrl, token }
 }
 
+function actorHeaders(actor: AuditActor | undefined): Record<string, string> {
+  if (!actor) return {}
+  return {
+    [AUDIT_ACTOR_ID_HEADER]: actor.id,
+    [AUDIT_ACTOR_EMAIL_HEADER]: actor.email,
+    [AUDIT_ACTOR_ROLE_HEADER]: actor.role,
+  }
+}
+
 async function reviewerRequest(
   path: string,
-  options: { method?: string; body?: unknown } = {},
+  options: { method?: string; body?: unknown; actor?: AuditActor } = {},
 ): Promise<unknown> {
   const { baseUrl, token } = reviewerConnection()
   const headers: Record<string, string> = {
     accept: 'application/json',
+    ...actorHeaders(options.actor),
   }
   if (token) headers.authorization = `Bearer ${token}`
   if (options.body !== undefined) headers['content-type'] = 'application/json'
@@ -89,68 +103,95 @@ async function reviewerRequest(
   return payload
 }
 
-export async function fetchOverview(): Promise<OverviewDto> {
-  return overviewSchema.parse(await reviewerRequest('/api/overview'))
+export async function fetchOverview(actor?: AuditActor): Promise<OverviewDto> {
+  return overviewSchema.parse(await reviewerRequest('/api/overview', { actor }))
 }
 
-export async function fetchRuns(): Promise<ReviewRunSummaryDto[]> {
-  return reviewRunListSchema.parse(await reviewerRequest('/api/runs?limit=100'))
-    .runs
+export async function fetchRuns(
+  actor?: AuditActor,
+): Promise<ReviewRunSummaryDto[]> {
+  return reviewRunListSchema.parse(
+    await reviewerRequest('/api/runs?limit=100', { actor }),
+  ).runs
 }
 
-export async function fetchRun(id: string): Promise<ReviewRunDetailDto> {
+export async function fetchRun(
+  id: string,
+  actor?: AuditActor,
+): Promise<ReviewRunDetailDto> {
   return reviewRunDetailSchema.parse(
-    await reviewerRequest(`/api/runs/${encodeURIComponent(id)}`),
+    await reviewerRequest(`/api/runs/${encodeURIComponent(id)}`, { actor }),
   )
 }
 
-export async function retryReviewRun(id: string): Promise<ReviewRunSummaryDto> {
+export async function retryReviewRun(
+  id: string,
+  actor?: AuditActor,
+): Promise<ReviewRunSummaryDto> {
   return retryRunEnvelopeSchema.parse(
     await reviewerRequest(`/api/runs/${encodeURIComponent(id)}/retry`, {
       method: 'POST',
+      actor,
     }),
   ).run
 }
 
-export async function fetchInstallations() {
+export async function fetchInstallations(actor?: AuditActor) {
   return installationListSchema.parse(
-    await reviewerRequest('/api/installations'),
+    await reviewerRequest('/api/installations', { actor }),
   ).installations
 }
 
-export async function updateInstallationAllowed(id: number, allowed: boolean) {
+export async function updateInstallationAllowed(
+  id: number,
+  allowed: boolean,
+  actor?: AuditActor,
+) {
   return installationEnvelopeSchema.parse(
     await reviewerRequest(`/api/installations/${id}`, {
       method: 'PATCH',
       body: { allowed },
+      actor,
     }),
   ).installation
 }
 
-export async function fetchSettings(): Promise<ReviewSettings> {
-  return settingsEnvelopeSchema.parse(await reviewerRequest('/api/settings'))
-    .settings
+export async function fetchSettings(
+  actor?: AuditActor,
+): Promise<ReviewSettings> {
+  return settingsEnvelopeSchema.parse(
+    await reviewerRequest('/api/settings', { actor }),
+  ).settings
 }
 
 export async function updateSettings(
   settings: ReviewSettings,
+  actor?: AuditActor,
 ): Promise<ReviewSettings> {
   return settingsEnvelopeSchema.parse(
     await reviewerRequest('/api/settings', {
       method: 'PUT',
       body: settings,
+      actor,
     }),
   ).settings
 }
 
-export async function fetchModels(): Promise<ModelCatalogDto> {
-  return modelCatalogSchema.parse(await reviewerRequest('/api/models'))
+export async function fetchModels(
+  actor?: AuditActor,
+): Promise<ModelCatalogDto> {
+  return modelCatalogSchema.parse(
+    await reviewerRequest('/api/models', { actor }),
+  )
 }
 
-export async function simulatePullRequest(): Promise<SimulatePrEnvelope> {
+export async function simulatePullRequest(
+  actor?: AuditActor,
+): Promise<SimulatePrEnvelope> {
   return simulatePrEnvelopeSchema.parse(
     await reviewerRequest('/api/demo/simulate', {
       method: 'POST',
+      actor,
     }),
   )
 }

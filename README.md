@@ -206,9 +206,10 @@ and model-routing verification, whether the agent may push fixes
 (currently review-only), slash commands, Authentik SSO wiring, evaluation of
 review quality on real PRs, and whether to persist a durable job queue when
 scaling beyond one worker. Post-v1 roadmap: native OpenCode provider
-integration instead of the mandatory OpenAI-compatible relay, controlled web
-search/docs tools, conversational review replies on GitHub threads, and scoped
-review memory — tracked in [TODO.md](TODO.md#post-v1-roadmap-agreed-direction-not-started).
+integration instead of the mandatory OpenAI-compatible relay, configurable web
+search/internet egress, conversational review replies on GitHub threads, scoped
+review memory with an audit UI, and slimmer split runner/worker images — tracked
+in [TODO.md](TODO.md#post-v1-roadmap-agreed-direction-not-started).
 
 ## License
 

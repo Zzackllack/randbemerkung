@@ -1,85 +1,62 @@
-import { createAppAuth } from '@octokit/auth-app'
 import { verify } from '@octokit/webhooks-methods'
 import type {
+  CheckoutTarget,
   CheckRunInput,
   GitHubGateway,
   GitHubPullRequestFile,
-  GitHubToken,
   ReviewHead,
   SubmitReviewInput,
   SubmittedReview,
   ThreadChange,
 } from '@randbemerkung/core'
-import { Octokit } from 'octokit'
 import { publishCheck } from './checks'
+import { AppCredentials, type AppIdentity } from './credentials'
+import { splitRepository } from './repository'
 import { applyThreadChange, getReviewState, getReviewThreads } from './threads'
 
 const MAX_FILE_PAGES = 30
-const TOKEN_REFRESH_MARGIN_MS = 2 * 60 * 1000
 const MAX_REVIEW_BODY = 60_000
 
-export interface GitHubAppGatewayOptions {
-  appId: string | number
-  privateKey: string
+export interface GitHubAppGatewayOptions extends AppIdentity {
   webhookSecret: string
-}
-
-interface CachedToken {
-  token: string
-  expiresAtMs: number
 }
 
 export class GitHubAppGateway implements GitHubGateway {
   readonly name = 'github-app'
-  private readonly auth: ReturnType<typeof createAppAuth>
-  private readonly tokens = new Map<number, CachedToken>()
+  private readonly credentials: AppCredentials
+  private readonly webhookSecret: string
 
-  constructor(private readonly options: GitHubAppGatewayOptions) {
-    this.auth = createAppAuth({
-      appId: options.appId,
-      privateKey: options.privateKey,
-    })
+  constructor(
+    options: GitHubAppGatewayOptions,
+    fetchImpl: typeof fetch = fetch,
+  ) {
+    this.credentials = new AppCredentials(options, fetchImpl)
+    this.webhookSecret = options.webhookSecret
   }
 
   async verifyWebhook(payload: string, signature: string): Promise<boolean> {
     if (!signature) return false
     try {
-      return await verify(this.options.webhookSecret, payload, signature)
+      return await verify(this.webhookSecret, payload, signature)
     } catch {
       return false
     }
   }
 
-  async getInstallationToken(installationId: number): Promise<GitHubToken> {
-    const cached = this.tokens.get(installationId)
-    if (cached && cached.expiresAtMs - Date.now() > TOKEN_REFRESH_MARGIN_MS) {
-      return {
-        token: cached.token,
-        expiresAt: new Date(cached.expiresAtMs).toISOString(),
-      }
-    }
-
-    const auth = await this.auth({
-      type: 'installation',
-      installationId,
-    })
-    if (auth.type !== 'token') {
-      throw new Error(`Unexpected GitHub App auth result: ${auth.type}`)
-    }
-    const expiresAtMs = Date.parse(auth.expiresAt)
-    this.tokens.set(installationId, { token: auth.token, expiresAtMs })
-    return { token: auth.token, expiresAt: auth.expiresAt }
+  discardInstallation(installationId: number) {
+    this.credentials.discard(installationId)
   }
 
-  private async client(installationId: number): Promise<Octokit> {
-    const { token } = await this.getInstallationToken(installationId)
-    // A retried POST can publish a second review or check if the response was lost.
-    return new Octokit({ auth: token, retry: { enabled: false } })
+  withCheckoutToken<T>(
+    target: CheckoutTarget,
+    run: (token: string) => Promise<T>,
+  ) {
+    return this.credentials.withCheckoutToken(target, run)
   }
 
   async getPullRequestState(target: ReviewHead) {
     return getReviewState(
-      await this.client(target.installationId),
+      await this.credentials.client(target.installationId, target.repoFullName),
       splitRepository(target.repoFullName),
       target.prNumber,
     )
@@ -87,7 +64,7 @@ export class GitHubAppGateway implements GitHubGateway {
 
   async listReviewThreads(target: ReviewHead) {
     return getReviewThreads(
-      await this.client(target.installationId),
+      await this.credentials.client(target.installationId, target.repoFullName),
       splitRepository(target.repoFullName),
       target,
     )
@@ -95,7 +72,7 @@ export class GitHubAppGateway implements GitHubGateway {
 
   async applyThreadChange(target: ReviewHead, change: ThreadChange) {
     return applyThreadChange(
-      await this.client(target.installationId),
+      await this.credentials.client(target.installationId, target.repoFullName),
       target,
       change,
     )
@@ -107,7 +84,7 @@ export class GitHubAppGateway implements GitHubGateway {
     pullRequestNumber: number,
   ): Promise<GitHubPullRequestFile[]> {
     const { owner, repo } = splitRepository(repoFullName)
-    const client = await this.client(installationId)
+    const client = await this.credentials.client(installationId, repoFullName)
     const files: GitHubPullRequestFile[] = []
 
     for (let page = 1; page <= MAX_FILE_PAGES; page += 1) {
@@ -136,7 +113,10 @@ export class GitHubAppGateway implements GitHubGateway {
 
   async submitReview(input: SubmitReviewInput): Promise<SubmittedReview> {
     const { owner, repo } = splitRepository(input.repoFullName)
-    const client = await this.client(input.installationId)
+    const client = await this.credentials.client(
+      input.installationId,
+      input.repoFullName,
+    )
     const { data } = await client.rest.pulls.createReview({
       owner,
       repo,
@@ -163,20 +143,9 @@ export class GitHubAppGateway implements GitHubGateway {
 
   async writeCheckRun(input: CheckRunInput) {
     return publishCheck(
-      await this.client(input.installationId),
+      await this.credentials.client(input.installationId, input.repoFullName),
       splitRepository(input.repoFullName),
       input,
     )
   }
-}
-
-function splitRepository(repoFullName: string): {
-  owner: string
-  repo: string
-} {
-  const [owner, repo, ...rest] = repoFullName.split('/')
-  if (!owner || !repo || rest.length > 0) {
-    throw new Error(`Invalid repository name: ${repoFullName}`)
-  }
-  return { owner, repo }
 }

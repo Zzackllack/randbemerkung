@@ -13,6 +13,7 @@ const node = z.object({ id: z.string().min(1) })
 const head = z.object({ headRefOid: z.string().min(1), closed: z.boolean() })
 const stateSchema = z.object({
   repository: z.object({
+    databaseId: z.number().int().positive(),
     pullRequest: head.extend({
       isDraft: z.boolean(),
       isCrossRepository: z.boolean(),
@@ -73,8 +74,9 @@ export async function getReviewState(
     ...repository,
     number,
   })
-  const pr = stateSchema.parse(response).repository.pullRequest
+  const { databaseId, pullRequest: pr } = stateSchema.parse(response).repository
   return {
+    repositoryId: databaseId,
     headSha: pr.headRefOid,
     closed: pr.closed,
     draft: pr.isDraft,

@@ -6,6 +6,7 @@ export const installationDtoSchema = z.object({
   id: z.number().int(),
   accountLogin: z.string(),
   accountType: z.string(),
+  state: z.enum(['active', 'suspended', 'deleted']).default('active'),
   allowed: z.boolean(),
   createdAt: z.string(),
   updatedAt: z.string(),

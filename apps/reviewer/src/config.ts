@@ -1,3 +1,4 @@
+import { createPrivateKey } from 'node:crypto'
 import {
   DEFAULT_MODEL,
   modelIdSchema,
@@ -51,9 +52,7 @@ export type AppConfig = DemoConfig | ProductionConfig
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const mode = readString(env, 'REVIEWER_MODE') ?? 'demo'
   if (mode !== 'demo' && mode !== 'production') {
-    throw new ConfigError(
-      `REVIEWER_MODE must be "demo" or "production", received "${mode}"`,
-    )
+    throw new ConfigError('REVIEWER_MODE must be "demo" or "production"')
   }
 
   const base: BaseConfig = {
@@ -110,26 +109,36 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     /\\n/g,
     '\n',
   )
-  if (!privateKey.includes('BEGIN') || !privateKey.includes('PRIVATE KEY')) {
+  try {
+    const key = createPrivateKey({ key: privateKey, format: 'pem' })
+    if (key.asymmetricKeyType !== 'rsa') throw new Error('Expected an RSA key')
+  } catch {
+    // OpenSSL errors can reveal key details. Report only the variable name.
     throw new ConfigError(
-      'GITHUB_APP_PRIVATE_KEY must contain a PEM private key (use \\n for newlines in .env files)',
+      'GITHUB_APP_PRIVATE_KEY must be an unencrypted RSA private key in PEM format',
     )
   }
   const appIdRaw = required(env, 'GITHUB_APP_ID')
-  if (!/^\d+$/.test(appIdRaw)) {
-    throw new ConfigError('GITHUB_APP_ID must be a numeric GitHub App ID')
-  }
+  if (!/^[1-9]\d*$/.test(appIdRaw) || !Number.isSafeInteger(Number(appIdRaw)))
+    throw new ConfigError(
+      'GITHUB_APP_ID must be a positive numeric GitHub App ID',
+    )
   const agentUrl = required(env, 'AGENT_RUNNER_URL')
   if (!serviceUrlSchema.safeParse(agentUrl).success) {
     throw new ConfigError('AGENT_RUNNER_URL must be a valid http(s) URL')
   }
   const agentToken = required(env, 'AGENT_RUNNER_TOKEN')
-  if (agentToken.length < 16) {
+  if (!/^[!-~]{16,512}$/.test(agentToken)) {
     throw new ConfigError(
-      'AGENT_RUNNER_TOKEN must be at least 16 characters in production',
+      'AGENT_RUNNER_TOKEN must be 16 to 512 printable non-space ASCII characters',
     )
   }
 
+  if (new Set([agentToken, webhookSecret, dashboardApiToken]).size !== 3) {
+    throw new ConfigError(
+      'Use distinct dashboard, webhook and agent runner secrets',
+    )
+  }
   return {
     ...base,
     mode: 'production',

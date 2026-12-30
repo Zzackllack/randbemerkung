@@ -32,10 +32,9 @@ export class RunQueue {
         this.known.delete(runId)
         try {
           await this.processRun(runId)
-        } catch (error) {
+        } catch {
           this.logger.error('queue_job_failed', {
             runId,
-            error: error instanceof Error ? error.message : String(error),
           })
         }
       }

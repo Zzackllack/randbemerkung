@@ -1,6 +1,7 @@
 import {
   type CreateReviewRunInput,
   type Installation,
+  type InstallationRecord,
   type NewStoredFinding,
   type PullRequestKey,
   type ReviewHead,
@@ -14,7 +15,7 @@ import {
   reviewSettingsSchema,
   type StoredFinding,
 } from '@randbemerkung/core'
-import { and, count, desc, eq, isNotNull } from 'drizzle-orm'
+import { and, count, desc, eq, isNotNull, ne } from 'drizzle-orm'
 import type { AppDatabase } from './database'
 import {
   installations,
@@ -43,11 +44,7 @@ export class SqliteReviewStore implements ReviewStore {
     return this.now().toISOString()
   }
 
-  async upsertInstallation(input: {
-    id: number
-    accountLogin: string
-    accountType: string
-  }): Promise<Installation> {
+  async upsertInstallation(input: InstallationRecord): Promise<Installation> {
     const timestamp = this.timestamp()
     this.db
       .insert(installations)
@@ -55,13 +52,21 @@ export class SqliteReviewStore implements ReviewStore {
         id: input.id,
         accountLogin: input.accountLogin,
         accountType: input.accountType,
+        state: input.state ?? 'active',
         allowed: false,
         createdAt: timestamp,
         updatedAt: timestamp,
       })
       .onConflictDoUpdate({
         target: installations.id,
+        // A PR delivery must never undo a suspension. Deletion is terminal
+        // for this ID and unsuspending requires fresh operator approval.
+        setWhere:
+          input.state === 'active'
+            ? eq(installations.state, 'suspended')
+            : ne(installations.state, 'deleted'),
         set: {
+          ...(input.state ? { state: input.state, allowed: false } : {}),
           accountLogin: input.accountLogin,
           accountType: input.accountType,
           updatedAt: timestamp,
@@ -97,7 +102,12 @@ export class SqliteReviewStore implements ReviewStore {
     this.db
       .update(installations)
       .set({ allowed, updatedAt: this.timestamp() })
-      .where(eq(installations.id, id))
+      .where(
+        and(
+          eq(installations.id, id),
+          allowed ? eq(installations.state, 'active') : undefined,
+        ),
+      )
       .run()
     return this.getInstallation(id)
   }

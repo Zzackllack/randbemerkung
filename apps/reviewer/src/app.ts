@@ -146,6 +146,8 @@ export function createApp(deps: AppDependencies): Hono {
     if (!installation) {
       throw new HTTPException(404, { message: 'Installation not found' })
     }
+    if (body.allowed && installation.state !== 'active')
+      return c.json({ error: 'Installation is inactive' }, 409)
     return c.json({ installation })
   })
 
@@ -196,8 +198,7 @@ export function createApp(deps: AppDependencies): Hono {
     }
     logger.error('http_error', {
       method: c.req.method,
-      path: c.req.path,
-      error: error instanceof Error ? error.message : String(error),
+      status: 500,
     })
     return c.json({ error: 'Internal server error' }, 500)
   })

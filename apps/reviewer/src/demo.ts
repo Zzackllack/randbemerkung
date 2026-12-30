@@ -1,10 +1,10 @@
 import type {
   AgentRunInput,
   AgentRunner,
+  CheckoutTarget,
   CheckRunInput,
   GitHubGateway,
   GitHubPullRequestFile,
-  GitHubToken,
   ReviewHead,
   ReviewResult,
   ReviewThread,
@@ -81,15 +81,16 @@ export class DemoGitHubGateway implements GitHubGateway {
     return false
   }
 
-  async getInstallationToken(): Promise<GitHubToken> {
-    return {
-      token: 'demo-installation-token',
-      expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
-    }
+  withCheckoutToken<T>(
+    _target: CheckoutTarget,
+    run: (token: string) => Promise<T>,
+  ): Promise<T> {
+    return run('demo-installation-token')
   }
 
   async getPullRequestState(target: ReviewHead) {
     return {
+      repositoryId: DEMO_REPOSITORY_ID,
       headSha: target.headSha,
       closed: false,
       draft: false,

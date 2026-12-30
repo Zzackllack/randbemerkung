@@ -1,0 +1,1 @@
+ALTER TABLE `installations` ADD `state` text DEFAULT 'active' NOT NULL;

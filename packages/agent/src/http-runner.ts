@@ -3,6 +3,7 @@ import {
   type AgentRunner,
   agentRunInputSchema,
   modelIdSchema,
+  ReviewFailure,
   type ReviewResult,
   readBoundedText,
   reviewResultSchema,
@@ -34,10 +35,12 @@ export class HttpAgentRunner implements AgentRunner {
   async run(
     input: AgentRunInput,
     onModel?: (model: string) => void,
+    signal?: AbortSignal,
   ): Promise<ReviewResult> {
     if (!agentRunInputSchema.safeParse(input).success) {
-      throw new Error('Invalid agent runner request')
+      throw new ReviewFailure('runnerInput')
     }
+    const deadline = AbortSignal.timeout(input.timeoutMs)
     let response: Response
     try {
       response = await fetch(this.endpoint, {
@@ -49,17 +52,18 @@ export class HttpAgentRunner implements AgentRunner {
           accept: 'application/json',
         },
         body: JSON.stringify(input),
-        signal: AbortSignal.timeout(input.timeoutMs),
+        signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
       })
     } catch {
-      throw new Error('Agent runner request failed or timed out')
+      if (signal?.aborted) throw new ReviewFailure('cancelled')
+      throw new ReviewFailure('runnerTimeout')
     }
 
     if (!response.ok) {
       // Bridge/proxy bodies are untrusted and may echo the authenticated request.
       // These errors can end up in the dashboard and in a public GitHub check.
       await response.body?.cancel().catch(() => {})
-      throw new Error(`Agent runner returned HTTP ${response.status}`)
+      throw new ReviewFailure('runnerHttp', response.status)
     }
     try {
       // Cover the largest valid result even with escaped Unicode.
@@ -77,7 +81,9 @@ export class HttpAgentRunner implements AgentRunner {
       if (model) onModel?.(model)
       return result
     } catch {
-      throw new Error('Agent runner returned an invalid or incomplete review')
+      if (signal?.aborted) throw new ReviewFailure('cancelled')
+      if (deadline.aborted) throw new ReviewFailure('runnerTimeout')
+      throw new ReviewFailure('runnerOutput')
     }
   }
 }

@@ -40,13 +40,9 @@ function InstallationsPage() {
         <p className="eyebrow">Access control</p>
         <h1 className="page-title mt-1">Installations</h1>
         <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted">
-          The GitHub App can be installed by any account, but a public
-          installation is only allowed to review after you approve it here. App
-          installations stay in sync through the{' '}
-          <code className="rounded bg-surface px-1.5 py-0.5 text-xs">
-            installation
-          </code>{' '}
-          webhook.
+          Allow reviews only for GitHub accounts you trust. Suspending or
+          uninstalling the App stops active reviews. After GitHub lifts a
+          suspension, you must approve the installation again.
         </p>
       </header>
 
@@ -61,10 +57,9 @@ function InstallationsPage() {
               Why every installation starts blocked
             </p>
             <p className="mt-1">
-              A review agent executes commands with repository credentials.
-              Leaving new installations blocked by default prevents unexpected
-              accounts from consuming models or running untrusted pull request
-              code.
+              A review runs commands from a checkout and sends code to your
+              model provider. Allowing an installation grants review access to
+              every repository selected for the App on that account.
             </p>
           </div>
         </div>
@@ -123,6 +118,7 @@ function InstallationCard({
   pending: boolean
   onToggle: () => void
 }) {
+  const inactive = installation.state !== 'active'
   const AccountIcon =
     installation.accountType === 'Organization' ? Building2 : User
   return (
@@ -141,7 +137,13 @@ function InstallationCard({
                 installation.allowed ? 'badge badge-good' : 'badge badge-warn'
               }
             >
-              {installation.allowed ? 'Allowed' : 'Waiting for approval'}
+              {installation.state === 'deleted'
+                ? 'Uninstalled'
+                : installation.state === 'suspended'
+                  ? 'Suspended'
+                  : installation.allowed
+                    ? 'Allowed'
+                    : 'Waiting for approval'}
             </span>
           </div>
           <p className="mt-1 text-xs text-muted">
@@ -150,18 +152,20 @@ function InstallationCard({
           </p>
         </div>
       </div>
-      <button
-        type="button"
-        className={installation.allowed ? 'btn' : 'btn btn-primary'}
-        disabled={pending}
-        onClick={onToggle}
-      >
-        {pending
-          ? 'Updating…'
-          : installation.allowed
-            ? 'Revoke access'
-            : 'Allow reviews'}
-      </button>
+      {inactive ? null : (
+        <button
+          type="button"
+          className={installation.allowed ? 'btn' : 'btn btn-primary'}
+          disabled={pending}
+          onClick={onToggle}
+        >
+          {pending
+            ? 'Updating…'
+            : installation.allowed
+              ? 'Revoke access'
+              : 'Allow reviews'}
+        </button>
+      )}
     </article>
   )
 }

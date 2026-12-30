@@ -50,6 +50,75 @@ it('round trips the existing HttpAgentRunner over the bridge HTTP contract', asy
   assert.equal(used, 'test-fallback')
 })
 
+it('disconnects the real runner request on installation revocation', {
+  timeout: 5000,
+}, async (t) => {
+  const started = Promise.withResolvers<void>()
+  const cleanup = Promise.withResolvers<void>()
+  const app = createRunnerApp(
+    config,
+    async (_input, signal) => {
+      started.resolve()
+      try {
+        await once(signal, 'abort')
+        signal.throwIfAborted()
+        return result
+      } finally {
+        cleanup.resolve()
+      }
+    },
+    new AbortController().signal,
+  )
+  const server = serve({ hostname: '127.0.0.1', port: 0, fetch: app.fetch })
+  t.after(() => {
+    server.close()
+  })
+  await once(server, 'listening')
+  const addr = server.address()
+  assert.ok(addr && typeof addr !== 'string')
+  const client = new HttpAgentRunner({
+    url: `http://127.0.0.1:${addr.port}`,
+    token: config.token,
+  })
+  const controller = new AbortController()
+  const pending = client.run(input, undefined, controller.signal)
+  await started.promise
+  controller.abort()
+  await assert.rejects(pending, /cancelled/)
+  await cleanup.promise
+})
+
+it('reports cancellation and timeouts while reading a stalled response body', {
+  timeout: 5000,
+}, async (t) => {
+  const written = Promise.withResolvers<void>()
+  const server = createServer((_req, res) => {
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.write('{"verdict":', () => written.resolve())
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => {
+    server.closeAllConnections()
+    server.close()
+  })
+  const address = server.address()
+  assert.ok(address && typeof address !== 'string')
+  const runner = new HttpAgentRunner({
+    url: `http://127.0.0.1:${address.port}`,
+    token: config.token,
+  })
+  const controller = new AbortController()
+  const pending = runner.run(input, undefined, controller.signal)
+  await written.promise
+  controller.abort()
+  await assert.rejects(pending, { message: 'Review cancelled' })
+
+  await assert.rejects(runner.run({ ...input, timeoutMs: 1000 }), {
+    message: 'Agent runner request failed or timed out',
+  })
+})
+
 it('does not forward credentials on redirects or relay untrusted bridge errors', async (t) => {
   let redirected = false
   let model: string | undefined

@@ -10,6 +10,7 @@ const threadFields = `
 export const reviewQueries = {
   state: `query ReviewState($owner: String!, $repo: String!, $number: Int!) {
     repository(owner: $owner, name: $repo) {
+      databaseId
       pullRequest(number: $number) {
         headRefOid closed isDraft isCrossRepository changedFiles
         author { __typename }

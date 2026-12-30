@@ -12,10 +12,17 @@ import type {
   RunTrigger,
 } from './review'
 
-export interface Installation {
+export type InstallationState = 'active' | 'suspended' | 'deleted'
+
+export interface InstallationRecord {
   id: number
   accountLogin: string
   accountType: string
+  state?: InstallationState
+}
+
+export interface Installation extends InstallationRecord {
+  state: InstallationState
   allowed: boolean
   createdAt: string
   updatedAt: string
@@ -113,11 +120,7 @@ export interface RunCounts {
 }
 
 export interface ReviewStore {
-  upsertInstallation(input: {
-    id: number
-    accountLogin: string
-    accountType: string
-  }): Promise<Installation>
+  upsertInstallation(input: InstallationRecord): Promise<Installation>
   getInstallation(id: number): Promise<Installation | null>
   listInstallations(): Promise<Installation[]>
   setInstallationAllowed(
@@ -159,9 +162,10 @@ export interface GitHubPullRequestFile {
   deletions?: number
 }
 
-export interface GitHubToken {
-  token: string
-  expiresAt: string
+export interface CheckoutTarget {
+  installationId: number
+  repoFullName: string
+  repositoryId: number
 }
 
 export interface InlineReviewComment {
@@ -210,6 +214,7 @@ export type CheckRunInput = {
 )
 
 export interface PullRequestState {
+  repositoryId: number
   headSha: string
   closed: boolean
   draft: boolean
@@ -241,7 +246,11 @@ export type ThreadChange =
 export interface GitHubGateway {
   readonly name: string
   verifyWebhook(payload: string, signature: string): Promise<boolean>
-  getInstallationToken(installationId: number): Promise<GitHubToken>
+  discardInstallation?(installationId: number): void
+  withCheckoutToken<T>(
+    target: CheckoutTarget,
+    run: (token: string) => Promise<T>,
+  ): Promise<T>
   getPullRequestState(target: ReviewHead): Promise<PullRequestState>
   listReviewThreads(target: ReviewHead): Promise<ReviewThread[]>
   applyThreadChange(target: ReviewHead, change: ThreadChange): Promise<boolean>
@@ -259,6 +268,7 @@ export interface AgentRunner {
   run(
     input: AgentRunInput,
     onModel?: (model: string) => void,
+    signal?: AbortSignal,
   ): Promise<ReviewResult>
 }
 

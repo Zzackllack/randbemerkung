@@ -103,6 +103,7 @@ it('validates every thread operation against the published GitHub GraphQL schema
 it('normalizes current PR state and treats a missing head repository as a fork', async () => {
   const { client } = fixture({
     repository: {
+      databaseId: 123,
       pullRequest: {
         ...pr,
         isDraft: false,
@@ -114,6 +115,7 @@ it('normalizes current PR state and treats a missing head repository as a fork',
     },
   })
   assert.deepEqual(await getReviewState(client, repository, 7), {
+    repositoryId: 123,
     headSha: target.headSha,
     closed: false,
     draft: false,

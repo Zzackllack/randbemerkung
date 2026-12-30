@@ -3,6 +3,7 @@ import { describe, it, type TestContext } from 'node:test'
 import type {
   AgentRunInput,
   AgentRunner,
+  CheckoutTarget,
   CheckRunInput,
   GitHubGateway,
   GitHubPullRequestFile,
@@ -13,6 +14,7 @@ import type {
   SubmitReviewInput,
   ThreadChange,
 } from '@randbemerkung/core'
+import { ReviewFailure } from '@randbemerkung/core'
 import { createReviewStore, openDatabase } from '@randbemerkung/db'
 import type { DemoConfig } from './config'
 import { type Logger, silentLogger } from './logger'
@@ -59,15 +61,19 @@ class FakeGitHubGateway implements GitHubGateway {
     return true
   }
 
-  async getInstallationToken() {
-    return {
-      token: 'installation-token',
-      expiresAt: '2026-01-01T01:00:00.000Z',
-    }
+  checkouts: CheckoutTarget[] = []
+
+  withCheckoutToken<T>(
+    target: CheckoutTarget,
+    run: (token: string) => Promise<T>,
+  ): Promise<T> {
+    this.checkouts.push(target)
+    return run('installation-token')
   }
 
   async getPullRequestState(target: ReviewHead): Promise<PullRequestState> {
     return {
+      repositoryId: 100,
       headSha: target.headSha,
       closed: false,
       draft: false,
@@ -111,6 +117,7 @@ class FakeRunner implements AgentRunner {
   readonly inputs: AgentRunInput[] = []
   calls = 0
   effectiveModel?: string
+  signal?: AbortSignal
 
   constructor(
     private readonly behaviour: (
@@ -121,7 +128,9 @@ class FakeRunner implements AgentRunner {
   async run(
     input: AgentRunInput,
     onModel?: (model: string) => void,
+    signal?: AbortSignal,
   ): Promise<ReviewResult> {
+    this.signal = signal
     if (this.effectiveModel) onModel?.(this.effectiveModel)
     this.inputs.push(input)
     this.calls += 1
@@ -211,6 +220,7 @@ function createTestContext(
   t: TestContext,
   behaviour: (input: AgentRunInput) => Promise<ReviewResult> | ReviewResult,
   configOverrides: Partial<DemoConfig> = {},
+  logger: Logger = silentLogger,
 ) {
   const opened = openDatabase(':memory:')
   t.after(() => opened.close())
@@ -220,7 +230,6 @@ function createTestContext(
   )
   const github = new FakeGitHubGateway()
   const runner = new FakeRunner(behaviour)
-  const logger: Logger = silentLogger
   let idCounter = 0
   const modelCatalog: ModelCatalog = {
     async getCatalog() {
@@ -355,6 +364,104 @@ async function push(service: ReviewService, headSha: string) {
   assert.equal(outcome.status, 'queued')
   return service.processRun(outcome.runId)
 }
+
+describe('installation lifecycle', () => {
+  const installation = {
+    installationId: 42,
+    accountLogin: 'acme',
+    accountType: 'Organization',
+  }
+
+  it('requires explicit reapproval after suspension and never reactivates a deleted ID', async (t) => {
+    const { service, store } = createTestContext(t, () => requestChangesResult)
+    const deliver = (action: string) =>
+      service.handleInstallationEvent({ ...installation, action })
+    await allowInstallation(service)
+    await deliver('suspend')
+    for (const action of ['created', 'new_permissions_accepted', 'suspend']) {
+      await deliver(action)
+      assert.equal(
+        (await service.setInstallationAllowed(42, true))?.allowed,
+        false,
+      )
+      assert.deepEqual(await service.handlePullRequestEvent(makeEvent()), {
+        status: 'ignored',
+        reason: 'installation_not_allowed',
+      })
+      assert.equal((await store.getInstallation(42))?.state, 'suspended')
+    }
+    await deliver('unsuspend')
+    assert.equal((await store.getInstallation(42))?.state, 'active')
+    assert.equal((await store.getInstallation(42))?.allowed, false)
+    await service.setInstallationAllowed(42, true)
+    await deliver('unsuspend')
+    assert.equal(
+      (await store.getInstallation(42))?.allowed,
+      true,
+      'a duplicate restore must not erase a later approval',
+    )
+    await deliver('deleted')
+    for (const action of [
+      'created',
+      'suspend',
+      'unsuspend',
+      'new_permissions_accepted',
+    ]) {
+      await deliver(action)
+      assert.equal(
+        (await service.setInstallationAllowed(42, true))?.allowed,
+        false,
+      )
+      assert.equal((await store.getInstallation(42))?.state, 'deleted')
+    }
+    await deliver('deleted')
+    await service.handleInstallationEvent({
+      ...installation,
+      action: 'created',
+      installationId: 43,
+    })
+    assert.equal((await store.getInstallation(43))?.allowed, false)
+  })
+
+  for (const action of ['suspend', 'deleted', 'manual']) {
+    it(`cancels the active review on ${action} and rejects stale results even after reapproval`, async (t) => {
+      const started = Promise.withResolvers<void>()
+      const resume = Promise.withResolvers<void>()
+      const { service, runner, github } = createTestContext(t, async () => {
+        started.resolve()
+        await resume.promise
+        return { verdict: 'approve', summary: 'No defects.', findings: [] }
+      })
+      await allowInstallation(service)
+      const pending = push(service, 'a')
+      await started.promise
+      await service.handleInstallationEvent({
+        ...installation,
+        action: 'suspend',
+        installationId: 77,
+      })
+      assert.equal(runner.signal?.aborted, false)
+      if (action === 'manual') await service.setInstallationAllowed(42, false)
+      else await service.handleInstallationEvent({ ...installation, action })
+      assert.equal(runner.signal?.aborted, true)
+      await service.handleInstallationEvent({
+        ...installation,
+        action: 'unsuspend',
+      })
+      await service.setInstallationAllowed(42, true)
+      resume.resolve()
+      const run = await pending
+      assert.equal(run?.status, 'failed')
+      assert.match(run?.error ?? '', /access was revoked/)
+      assert.equal(github.reviews.length, 0)
+      assert.deepEqual(
+        github.checks.map((check) => check.status),
+        ['in_progress'],
+      )
+      assert.equal(github.changes.length, 0)
+    })
+  }
+})
 
 describe('reviewing a moving PR', () => {
   const oneFinding = {
@@ -525,7 +632,7 @@ describe('ReviewService processing', () => {
 
   it('keeps rate limits visible and fails the check without a review', async (t) => {
     const { service, github } = createTestContext(t, () => {
-      throw new Error('Agent runner returned HTTP 429')
+      throw new ReviewFailure('runnerHttp', 429)
     })
     await allowInstallation(service)
     const run = await push(service, 'a')
@@ -588,12 +695,38 @@ describe('ReviewService processing', () => {
 
     const runnerInput = runner.inputs[0]
     assert.equal(runnerInput?.installationToken, 'installation-token')
+    assert.deepEqual(github.checkouts, [
+      { installationId: 42, repoFullName: 'acme/widgets', repositoryId: 100 },
+    ])
     assert.equal(
       runnerInput?.repository.cloneUrl,
       'https://github.com/acme/widgets.git',
     )
     assert.match(runnerInput?.instructions ?? '', /acme\/widgets/)
     assert.equal(runnerInput?.model, 'demo-model')
+  })
+
+  it('keeps upstream messages out of checks, run history and logs', async (t) => {
+    const logs: unknown[] = []
+    const sensitive = 'fixture-only-private-diagnostics'
+    const { service, github } = createTestContext(
+      t,
+      () => requestChangesResult,
+      {},
+      {
+        ...silentLogger,
+        error: (event, fields) => logs.push({ event, fields }),
+      },
+    )
+    await allowInstallation(service)
+    github.submitReview = async () => {
+      throw Object.assign(new Error(sensitive), { status: 403 })
+    }
+    const run = await push(service, 'a')
+    assert.match(run?.error ?? '', /publishing the GitHub review.*HTTP 403/)
+    assert.equal(github.checks.at(-1)?.conclusion, 'failure')
+    assert.equal(logs.length, 1)
+    assert.ok(!JSON.stringify([logs, run, github.checks]).includes(sensitive))
   })
 
   it('fails closed when the agent runner throws', async (t) => {
@@ -606,7 +739,7 @@ describe('ReviewService processing', () => {
 
     const run = await service.processRun(outcome.runId)
     assert.equal(run?.status, 'failed')
-    assert.match(run?.error ?? '', /agent crashed/)
+    assert.match(run?.error ?? '', /running the review agent/)
     assert.equal(github.reviews.length, 0)
     assert.equal(github.checks.length, 2)
     assert.equal(github.checks.at(-1)?.conclusion, 'failure')
@@ -625,7 +758,7 @@ describe('ReviewService processing', () => {
 
     const run = await service.processRun(outcome.runId)
     assert.equal(run?.status, 'failed')
-    assert.match(run?.error ?? '', /Invalid review result/)
+    assert.match(run?.error ?? '', /invalid or incomplete review/)
     assert.equal(github.reviews.length, 0)
     assert.equal(github.checks.at(-1)?.conclusion, 'failure')
   })

@@ -1,13 +1,21 @@
 import assert from 'node:assert/strict'
+import { generateKeyPairSync } from 'node:crypto'
 import { describe, it } from 'node:test'
 import { ConfigError, loadConfig } from './config'
+
+const { privateKey, publicKey } = generateKeyPairSync('rsa', {
+  modulusLength: 2048,
+})
+const pem = privateKey
+  .export({ format: 'pem', type: 'pkcs1' })
+  .toString()
+  .trim()
 
 const productionEnv = {
   REVIEWER_MODE: 'production',
   DASHBOARD_API_TOKEN: 'dashboard-token-123456',
   GITHUB_APP_ID: '12345',
-  GITHUB_APP_PRIVATE_KEY:
-    '-----BEGIN PRIVATE KEY-----\\nabc\\n-----END PRIVATE KEY-----',
+  GITHUB_APP_PRIVATE_KEY: pem.replaceAll('\n', '\\n'),
   GITHUB_WEBHOOK_SECRET: 'webhook-secret-123456',
   AGENT_RUNNER_URL: 'http://agent-container:8791',
   AGENT_RUNNER_TOKEN: 'agent-runner-token-123456',
@@ -43,8 +51,7 @@ describe('loadConfig', () => {
     assert.deepEqual(config.availableModels, ['go-kimi-k3', 'go-other'])
     if (config.mode === 'production') {
       assert.equal(config.github.appId, 12345)
-      assert.match(config.github.privateKey, /BEGIN PRIVATE KEY/)
-      assert.match(config.github.privateKey, /\nabc\n/)
+      assert.equal(config.github.privateKey, pem)
       assert.equal(config.agent.url, 'http://agent-container:8791')
     }
   })
@@ -71,6 +78,58 @@ describe('loadConfig', () => {
           !error.message.includes(value),
       )
     }
+  })
+
+  it('parses RSA PEM keys and rejects malformed, encrypted, public and unrelated keys', () => {
+    const pkcs8 = privateKey.export({ format: 'pem', type: 'pkcs8' }).toString()
+    assert.equal(
+      loadConfig({ ...productionEnv, GITHUB_APP_PRIVATE_KEY: pkcs8 }).mode,
+      'production',
+    )
+    const unrelated = generateKeyPairSync('ed25519').privateKey
+    for (const value of [
+      '-----BEGIN PRIVATE KEY-----\\nmalformed-data\\n-----END PRIVATE KEY-----',
+      publicKey.export({ format: 'pem', type: 'spki' }).toString(),
+      unrelated.export({ format: 'pem', type: 'pkcs8' }).toString(),
+      privateKey
+        .export({
+          format: 'pem',
+          type: 'pkcs8',
+          cipher: 'aes-256-cbc',
+          passphrase: 'for-test-only',
+        })
+        .toString(),
+    ]) {
+      assert.throws(
+        () => loadConfig({ ...productionEnv, GITHUB_APP_PRIVATE_KEY: value }),
+        (error: unknown) =>
+          error instanceof ConfigError &&
+          error.message.includes('GITHUB_APP_PRIVATE_KEY') &&
+          !error.message.includes(value),
+      )
+    }
+    for (const id of ['0', '9007199254740992', '001', '1e3']) {
+      assert.throws(
+        () => loadConfig({ ...productionEnv, GITHUB_APP_ID: id }),
+        /GITHUB_APP_ID/,
+      )
+    }
+    assert.throws(
+      () =>
+        loadConfig({
+          ...productionEnv,
+          AGENT_RUNNER_TOKEN: productionEnv.DASHBOARD_API_TOKEN,
+        }),
+      /distinct/,
+    )
+    assert.throws(
+      () =>
+        loadConfig({
+          ...productionEnv,
+          AGENT_RUNNER_TOKEN: 'agent token with spaces',
+        }),
+      /AGENT_RUNNER_TOKEN/,
+    )
   })
 
   it('rejects weak secrets in production', () => {

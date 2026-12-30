@@ -12,6 +12,7 @@ import {
   type OverviewDto,
   type PullRequestEvent,
   REVIEW_SETTINGS_DEFAULTS,
+  ReviewFailure,
   type ReviewResult,
   type ReviewRun,
   type ReviewRunDetail,
@@ -23,7 +24,6 @@ import {
   reviewSettingsSchema,
 } from '@randbemerkung/core'
 import type { InstallationWebhookEvent } from '@randbemerkung/github'
-import { ZodError } from 'zod'
 import { ReviewCheck } from './check'
 import type { AppConfig } from './config'
 import {
@@ -32,6 +32,7 @@ import {
   DEMO_REPOSITORY_ID,
   DEMO_TITLES,
 } from './demo'
+import { canReview, InstallationAccess } from './installations'
 import type { Logger } from './logger'
 import type { ModelCatalog } from './models'
 import { ReviewPublication } from './publication'
@@ -54,6 +55,7 @@ export interface DemoSimulateInput {
 }
 
 export class ReviewService {
+  private readonly access: InstallationAccess
   private readonly store: ReviewStore
   private readonly github: GitHubGateway
   private readonly runner: AgentRunner
@@ -64,6 +66,11 @@ export class ReviewService {
   private readonly newId: () => string
 
   constructor(options: ReviewServiceOptions) {
+    this.access = new InstallationAccess(
+      options.store,
+      options.github,
+      options.logger,
+    )
     this.store = options.store
     this.github = options.github
     this.runner = options.runner
@@ -108,43 +115,13 @@ export class ReviewService {
     id: number,
     allowed: boolean,
   ): Promise<Installation | null> {
-    const installation = await this.store.setInstallationAllowed(id, allowed)
-    if (installation) {
-      this.logger.info('installation_allowlist_updated', {
-        installationId: id,
-        accountLogin: installation.accountLogin,
-        allowed,
-      })
-    }
-    return installation
+    return this.access.setAllowed(id, allowed)
   }
 
   async handleInstallationEvent(
     event: InstallationWebhookEvent,
   ): Promise<void> {
-    if (event.action === 'deleted') {
-      const existing = await this.store.getInstallation(event.installationId)
-      if (existing) {
-        await this.store.setInstallationAllowed(event.installationId, false)
-      }
-      return
-    }
-    if (
-      event.action === 'created' ||
-      event.action === 'unsuspend' ||
-      event.action === 'new_permissions_accepted'
-    ) {
-      await this.store.upsertInstallation({
-        id: event.installationId,
-        accountLogin: event.accountLogin,
-        accountType: event.accountType,
-      })
-      this.logger.info('installation_recorded', {
-        installationId: event.installationId,
-        accountLogin: event.accountLogin,
-        action: event.action,
-      })
-    }
+    await this.access.handle(event)
   }
 
   async handlePullRequestEvent(
@@ -163,7 +140,7 @@ export class ReviewService {
       action: event.action,
     }
 
-    if (!installation.allowed) {
+    if (!canReview(installation)) {
       this.logger.info('pr_ingestion_ignored', {
         ...logBase,
         reason: 'installation_not_allowed',
@@ -257,22 +234,21 @@ export class ReviewService {
       run,
       settings.checkName,
     )
+    const access = this.access.begin(run.installationId)
     const publication = new ReviewPublication(
       this.github,
       this.store,
       run,
       settings,
+      access.signal,
     )
+    let stage = 'checking the pull request'
     try {
-      if (run.reviewId !== null)
-        throw new Error(
-          'Interrupted after posting a review. Retry explicitly to review again.',
-        )
-      await publication.requireCurrent()
+      if (run.reviewId !== null) throw new ReviewFailure('interrupted')
+      const current = await publication.requireCurrent()
+      stage = 'opening the GitHub check'
       await check.start()
-      const installationToken = await this.github.getInstallationToken(
-        run.installationId,
-      )
+      access.signal.throwIfAborted()
       const instructions = buildReviewInstructions({
         repository: run.repoFullName,
         pullRequestNumber: run.prNumber,
@@ -283,44 +259,64 @@ export class ReviewService {
       })
 
       let effectiveModel: string | null = null
-      const rawResult = await this.runner.run(
+      stage = 'preparing the repository checkout'
+      const rawResult = await this.github.withCheckoutToken(
         {
-          runId: run.id,
-          model: run.model,
-          repository: {
-            fullName: run.repoFullName,
-            cloneUrl: `https://github.com/${run.repoFullName}.git`,
-          },
-          pullRequest: {
-            number: run.prNumber,
-            title: run.prTitle,
-            author: run.prAuthor,
-            baseSha: run.baseSha,
-            headSha: run.headSha,
-          },
-          installationToken: installationToken.token,
-          instructions,
-          timeoutMs: this.config.agentTimeoutMs,
+          installationId: run.installationId,
+          repoFullName: run.repoFullName,
+          repositoryId: current.repositoryId,
         },
-        (model) => {
-          effectiveModel = modelIdSchema.parse(model)
+        async (installationToken) => {
+          if (!(await publication.allowed())) throw new ReviewFailure('blocked')
+          stage = 'running the review agent'
+          return this.runner.run(
+            {
+              runId: run.id,
+              model: run.model,
+              repository: {
+                fullName: run.repoFullName,
+                cloneUrl: `https://github.com/${run.repoFullName}.git`,
+              },
+              pullRequest: {
+                number: run.prNumber,
+                title: run.prTitle,
+                author: run.prAuthor,
+                baseSha: run.baseSha,
+                headSha: run.headSha,
+              },
+              installationToken,
+              instructions,
+              timeoutMs: this.config.agentTimeoutMs,
+            },
+            (model) => {
+              effectiveModel = modelIdSchema.parse(model)
+            },
+            access.signal,
+          )
         },
       )
-      const result = reviewResultSchema.parse(rawResult)
+      const parsed = reviewResultSchema.safeParse(rawResult)
+      if (!parsed.success) throw new ReviewFailure('runnerOutput')
+      const result = parsed.data
+      stage = 'saving the review result'
       if (effectiveModel)
         await this.store.updateReviewRun(runId, { effectiveModel })
 
+      stage = 'publishing the GitHub review'
       const published = await publication.publish(result)
       const conclusion = checkConclusionForRun(
         result.verdict,
         settings.blockOnRequestChanges,
       )
+      access.signal.throwIfAborted()
+      stage = 'completing the GitHub check'
       const completedCheck = await check.finish(
         conclusion,
         checkTitle(check.name, result.verdict, settings),
         published.body,
       )
 
+      stage = 'saving the completed review'
       const finished = await this.store.updateReviewRun(runId, {
         status: 'completed',
         verdict: result.verdict,
@@ -346,7 +342,9 @@ export class ReviewService {
       })
       return finished
     } catch (error) {
-      const message = formatError(error)
+      const message = access.signal.aborted
+        ? 'Review cancelled because installation access was revoked'
+        : formatError(error, stage)
       this.logger.error('review_failed', {
         runId,
         repo: run.repoFullName,
@@ -365,7 +363,7 @@ export class ReviewService {
       } catch (checkError) {
         this.logger.error('review_failure_check_failed', {
           runId,
-          error: formatError(checkError),
+          error: formatError(checkError, 'reporting a failed review'),
         })
       }
 
@@ -375,6 +373,8 @@ export class ReviewService {
         finishedAt: this.timestamp(),
         ...failureCheck,
       })
+    } finally {
+      access.finish()
     }
   }
 
@@ -419,9 +419,7 @@ export class ReviewService {
       this.store.listInstallations(),
       this.modelCatalog.getCatalog(),
     ])
-    const allowedInstallations = installations.filter(
-      (installation) => installation.allowed,
-    ).length
+    const allowedInstallations = installations.filter(canReview).length
     return {
       counts,
       installations: {
@@ -513,13 +511,16 @@ function checkTitle(
     : `${checkName}: changes suggested`
 }
 
-function formatError(error: unknown): string {
-  if (error instanceof ZodError) {
-    const message = error.issues
-      .map((issue) => `${issue.path.join('.') || 'root'}: ${issue.message}`)
-      .join('; ')
-    return `Invalid review result: ${message}`.slice(0, 1500)
-  }
-  if (error instanceof Error) return error.message.slice(0, 1500)
-  return String(error).slice(0, 1500)
+function formatError(error: unknown, stage: string): string {
+  if (error instanceof ReviewFailure) return error.message
+  const status =
+    error instanceof Error && 'status' in error ? error.status : null
+  const suffix =
+    typeof status === 'number' &&
+    Number.isInteger(status) &&
+    status >= 400 &&
+    status <= 599
+      ? ` (HTTP ${status})`
+      : ''
+  return `Review failed while ${stage}${suffix}.`
 }

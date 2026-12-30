@@ -1,7 +1,7 @@
 import { z } from 'zod'
 
 const commit = z.string().regex(/^[0-9a-f]{40}$/)
-const repositoryName = z
+export const repositoryFullNameSchema = z
   .string()
   .max(200)
   .regex(/^[a-zA-Z0-9][a-zA-Z0-9-]*\/(?!\.{1,2}$)[a-zA-Z0-9_.-]+$/)
@@ -18,7 +18,7 @@ export const agentRunInputSchema = z.strictObject({
   model: modelIdSchema,
   repository: z
     .strictObject({
-      fullName: repositoryName,
+      fullName: repositoryFullNameSchema,
       cloneUrl: z.string(),
     })
     .refine(

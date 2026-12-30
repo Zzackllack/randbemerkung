@@ -115,9 +115,9 @@ async function main(): Promise<void> {
   process.on('SIGTERM', () => shutdown('SIGTERM'))
 }
 
-main().catch((error) => {
+main().catch(() => {
   console.error(
-    `Reviewer failed to start: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`,
+    'Reviewer failed to start. Check the database path, migrations and service configuration.',
   )
   process.exit(1)
 })

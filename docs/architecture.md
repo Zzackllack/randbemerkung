@@ -11,7 +11,7 @@ GitHub ──webhook──▶ apps/reviewer (Hono)
                        ▼
                    RunQueue (in-process, FIFO, concurrency 1)
                        │
-                       ├─▶ GitHubGateway (Octokit App auth; installation token cache)
+                       ├─▶ GitHubGateway (App auth; review client cache + per-run checkout token)
                        ├─▶ AgentRunner (HTTP bridge in agent-container)
                        ├─▶ anchorFindings (core, pure)
                        └─▶ submitReview + writeCheckRun
@@ -50,7 +50,7 @@ gateway/runner.
 
 | Table             | Purpose                                                                                                                                                             |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `installations`   | GitHub App installation ID, account login/type, `allowed` flag (default false)                                                                                      |
+| `installations`   | GitHub App installation ID, account login/type, lifecycle state (`active`, `suspended`, `deleted`) and `allowed` flag (default false)                               |
 | `repositories`    | Repositories seen in webhook payloads, linked to an installation                                                                                                    |
 | `review_runs`     | One row per review attempt: repo/PR metadata, trigger, head/base SHA, status, requested and effective models, verdict, summary, check/review IDs, error, timestamps |
 | `review_findings` | Findings per run: path, line/startLine, side, severity, body, and whether they were anchored inline                                                                 |
@@ -80,8 +80,12 @@ queued ──▶ running ──▶ completed
 2. `normalizePullRequestWebhook` extracts a typed `PullRequestEvent`; a
    fork is detected by comparing the PR head repository ID with the base
    repository ID (missing head repo counts as a fork).
-3. `upsertInstallation` creates a blocked installation on first sight,
-   preserving `allowed` on later events. If not allowed, ingestion returns
+3. `upsertInstallation` creates a blocked installation on first sight and
+   never undoes a suspension from a PR delivery. Installation webhooks update
+   the lifecycle state: `suspend` and `deleted` clear approval and abort active
+   reviews; `unsuspend` restores `active` but still requires explicit
+   reapproval. Deletion is terminal for that installation ID. If the
+   installation is not active or not allowed, ingestion returns
    `ignored: installation_not_allowed` and creates no run.
 4. `evaluatePullRequestPolicy` accepts only `opened`, `synchronize`, `reopened`
    and `ready_for_review`, then skips drafts/forks/bots according to settings.
@@ -98,13 +102,20 @@ path.
    review policy. Start an `in_progress` check and persist its ID
    and configured name before executing the agent. If GitHub cannot confirm
    the open check, stop and attempt a failure check.
-2. Mint/reuse an installation token (`GitHubAppGateway` caches tokens with a
-   2-minute refresh margin).
+2. Keep two least-privilege grants. The cached review client is scoped to the
+   repository with `pull_requests: write` and `checks: write` (refreshed with a
+   2-minute margin). Each agent run gets a fresh single-repository
+   `contents: read` token requested by repository ID; the returned grant is
+   validated before execution and revoked after the run or on failure. A
+   failed revocation fails the review before publishing.
 3. Build the reviewer prompt (`packages/agent/src/prompt.ts`) and call the
-   `AgentRunner` with repository/PR metadata, token, model, timeout and prompt.
-   The [per-run relay](agent-runner.md#model-routing) enforces the model
-   route. Store the validated response header separately from the requested
-   model. Older runners and demo runs may omit it.
+   `AgentRunner` with repository/PR metadata, checkout token, model, timeout,
+   prompt and cancellation signal. Installation revocation or suspension
+   aborts the request and runner execution, and stale results are rejected even
+   if the installation is later reapproved. The
+   [per-run relay](agent-runner.md#model-routing) enforces the model route.
+   Store the validated response header separately from the requested model.
+   Older runners and demo runs may omit it.
 4. Parse the returned value with `reviewResultSchema`. Invalid output is a
    failure, not an approval.
 5. Fetch PR files via `GitHubGateway.listPullRequestFiles` (up to 3000 files),
@@ -163,9 +174,12 @@ it again. A new review requires an explicit retry or another eligible event.
 Any exception in steps 1–8, including timeouts, non-2xx bridge responses,
 schema errors, or GitHub API errors, is caught by `processRun`:
 
-- the error is stored on the run (`status = failed`, truncated error message);
+- the error is stored on the run (`status = failed`, truncated sanitized
+  message);
 - the service attempts to conclude the same check with `failure`, creating a
   failure check if there is no known ID,
+- if access was revoked, the run fails without attempting to publish a check or
+  review,
 - if the failure check call also fails, the error is logged and the run still
   remains failed (`error` set). No approval is ever posted by the failure path.
 
@@ -187,18 +201,21 @@ protection. The failure path records a published review ID when available.
 
 ## Security notes
 
-- Installation allowlist is default-deny; demo mode creates one allowed demo
-  installation for local UX.
+- Installation allowlist is default-deny and limited to `active`
+  installations; suspension or uninstall revokes access and cancels in-flight
+  work. Demo mode creates one allowed demo installation for local UX.
 - Fork PRs are skipped by default because a review agent executes commands in
   its runtime. Enabling them is an explicit settings choice.
 - The dashboard API compares bearer tokens with `timingSafeEqual`.
 - Secrets are validated at boot in production mode; missing App credentials,
-  webhook secret, dashboard token or agent runner settings throw
-  `ConfigError` and the process exits.
-- Token handling: installation tokens are passed to the agent runner as an
-  input field over the internal NetBird link and should never be logged or
-  written to the workspace. Installation tokens are short-lived and scoped to
-  the installation's repos.
+  invalid/encrypted/non-RSA private keys, weak or duplicated secrets, or missing
+  agent runner settings throw `ConfigError` and the process exits without
+  printing secret values.
+- Token handling: the review client token is cached in memory only. Checkout
+  tokens are single-repository `contents: read`, passed to the agent runner
+  over the internal NetBird link, should never be logged or written to the
+  workspace, and are revoked when the run ends. Upstream error bodies and
+  stacks are not copied into run history, checks or logs.
 - The reviewer container has no Docker socket and no agent toolchain; the
   agent runs only inside `agent-container` via the bridge.
 

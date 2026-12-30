@@ -94,10 +94,14 @@ flowchart LR
 
 Key behaviours:
 
-- **GitHub App identity only.** Installation tokens are minted from the App
-  private key and cached by `GitHubAppGateway`; no personal `gh` login.
+- **GitHub App identity only.** Credentials are split into a cached
+  repository-scoped review client (pull requests/checks write) and a per-run
+  single-repository checkout token (contents read) that is revoked after the
+  agent finishes. No personal `gh` login is used.
 - **Allowlist by default.** New installations are stored as blocked; reviews
-  only start after you approve them under **Installations**.
+  only start after you approve them under **Installations**. Suspending or
+  uninstalling the App aborts active reviews and clears cached credentials;
+  lifting a suspension requires explicit reapproval.
 - **Trigger policy.** `opened`, `synchronize`, `reopened` and `ready_for_review`
   are handled. Drafts, forks and bots are skipped by default and configurable in
   **Settings**.
@@ -106,8 +110,10 @@ Key behaviours:
   body with their location and reason — nothing is dropped.
 - **Fail closed.** Runner errors, timeouts, invalid JSON/schema or GitHub posting
   failures mark the run failed and attempt a failing check. Invalid agent
-  output can never produce an approval. A final check API failure can occur
-  after GitHub has already accepted the review.
+  output can never produce an approval. Error messages stored on runs, posted
+  to checks or logged are sanitized rather than echoing upstream responses. A
+  final check API failure can occur after GitHub has already accepted the
+  review.
 - **Real verdict + blocking check.** Verdict maps to `APPROVE`,
   `REQUEST_CHANGES` or `COMMENT`; the check conclusion is exported as
   `check_conclusion`. Setting _Block merge on request-changes verdicts_ to off
@@ -138,10 +144,12 @@ Key behaviours:
    permissions: Pull requests: read & write, Contents: read, Issues: write,
    Checks: read & write, Metadata: read. Webhook URL points at your public
    ingress (`/webhooks/github` on the reviewer backend).
-2. **Generate a private key** and put it in `GITHUB_APP_PRIVATE_KEY` (literal
-   `\n` newlines are converted on load). Set `GITHUB_APP_ID`,
-   `GITHUB_WEBHOOK_SECRET` and a strong `DASHBOARD_API_TOKEN`. The reviewer
-   refuses to start in production mode if required values are missing.
+2. **Generate a private key** and put the unencrypted RSA PEM in
+   `GITHUB_APP_PRIVATE_KEY` (literal `\n` newlines are converted on load). Set
+   `GITHUB_APP_ID`, `GITHUB_WEBHOOK_SECRET` and a strong `DASHBOARD_API_TOKEN`;
+   the dashboard, webhook and agent runner secrets must all be distinct. The
+   reviewer refuses to start in production mode if required values are missing
+   or invalid.
 3. **Deploy the dedicated Sysbox runner** following [docs/agent-runner.md](docs/agent-runner.md). Point
    `AGENT_RUNNER_URL` / `AGENT_RUNNER_TOKEN` at it over NetBird and keep the
    workspace isolated from personal credentials. Configure the runner's
@@ -170,9 +178,11 @@ See [.env.example](.env.example). The important groups:
   `DATABASE_PATH`, `DEFAULT_MODEL`, `REVIEW_CHECK_NAME`,
   `MODEL_CATALOG_URL` / `MODEL_CATALOG_API_KEY`, `MODEL_CATALOG_PREFIX`,
   `AVAILABLE_MODELS`.
-- Reviewer production: `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY`,
-  `GITHUB_WEBHOOK_SECRET`, `AGENT_RUNNER_URL`, `AGENT_RUNNER_TOKEN`,
-  `AGENT_RUNNER_NAME`, `AGENT_TIMEOUT_MS`, `DASHBOARD_API_TOKEN` (≥16 chars).
+- Reviewer production: `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY` (unencrypted
+  RSA PEM), `GITHUB_WEBHOOK_SECRET`, `AGENT_RUNNER_URL`, `AGENT_RUNNER_TOKEN`
+  (16–512 printable non-space ASCII characters), `AGENT_RUNNER_NAME`,
+  `AGENT_TIMEOUT_MS`, `DASHBOARD_API_TOKEN` (≥16 chars). The three secrets must
+  be distinct.
 - [Sysbox runner settings](docs/agent-runner.md#deployment) belong in its own
   secret store. Never pass the complete reviewer env to the runner.
 - Web: `REVIEWER_API_URL`, `REVIEWER_API_TOKEN`, `PORT`.

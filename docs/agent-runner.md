@@ -10,7 +10,7 @@ shared bearer secret.
 
 ```mermaid
 flowchart LR
-  R[Reviewer] -->|NetBird, bearer + installation token| B
+  R[Reviewer] -->|NetBird, bearer + per-run checkout token| B
   subgraph Sysbox workspace
     B[Bridge] -->|temporary Git helper| G[Fetch exact commits]
     G --> D[Checkout + PR diff]
@@ -27,7 +27,9 @@ flowchart LR
    in `/workspace/.randbemerkung/runs`. Only one review runs at a time.
 2. Git initializes an empty repository and fetches both commits from the exact
    GitHub HTTPS URL. The [credential helper](https://git-scm.com/docs/gitcredentials)
-   reads the installation token from the fetch environment. Git prompts, global
+   reads the single-repository `contents: read` checkout token from the fetch
+   environment. The reviewer revokes that token after the run or on failure.
+   Git prompts, global
    config, redirects, templates and recursive submodules are disabled. The
    checkout has no configured remote. The bridge verifies detached HEAD and
    writes `git diff base...head` to `/workspace/change.patch` beside the
@@ -36,7 +38,7 @@ flowchart LR
    creates a worker from the same cached image. It runs as UID 1000 with a
    read-only root, no capabilities, no privilege escalation and private tmpfs
    home and scratch directories. The sole bind mount is the current run.
-   The worker has **no Docker socket**, installation token, bridge secret,
+   The worker has **no Docker socket**, checkout token, bridge secret,
    operator home, SSH agent, GitHub CLI login or personal MCP config.
    Each job gets an [internal Docker network](https://docs.docker.com/reference/cli/docker/network/create/#internal).
    The worker has no default route to the internet. Services bound to the
@@ -157,7 +159,7 @@ namespace. For a strict shortlist, omit catalog discovery and mirror
 `POST /v1/review-runs` accepts `application/json` up to 128 KiB with
 `Authorization: Bearer <AGENT_RUNNER_TOKEN>`. The
 [shared input schema](../packages/core/src/agent.ts) specifies UUID run IDs,
-model IDs, repository and PR metadata, instructions, installation token,
+model IDs, repository and PR metadata, instructions, per-run checkout token,
 two full lowercase commit hashes and a millisecond timeout. The bridge uses
 the smaller of the requested timeout and its server cap.
 

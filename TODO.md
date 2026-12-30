@@ -35,10 +35,10 @@ The issue should only be closed once the live-verification items (especially **G
 - [x] **B1** Own GitHub App as the primary identity, not a PAT. — `@octokit/auth-app` installation tokens only; no PAT path.
 - [ ] **B2** One complete bot identity reused for review, chat, and engineering tasks. — reviewer uses the App identity; chat/engineering reuse is not built yet.
 - [x] **B3** Works across multiple orgs, not just the personal account. — installation-scoped design, no account-specific assumptions; live multi-org test pending.
-- [x] **B4** Public installation allowed, but usage gated by an allowlist editable in the UI or config. — default-deny installation allowlist + Installations UI.
+- [x] **B4** Public installation allowed, but usage gated by an allowlist editable in the UI or config. — default-deny installation allowlist + Installations UI; suspend/uninstall revokes access and cancels active reviews, unsuspend requires reapproval.
 - [ ] **B5** Branding: `ZLB-Review`, custom avatar, configurable badge colour. — check name is configurable; App display name/avatar are GitHub App settings; badge colour not implemented.
 - [x] **B6** Never inherits the personal `gh` login; both identities coexist. — no `gh` login reads; installation tokens only. Runtime bridge must preserve this.
-- [ ] **B7** Least-privilege scopes: PR write, contents read, issues write. — permissions are documented in README, but the real GitHub App and its scopes have not been created/verified; check runs also need Checks write.
+- [ ] **B7** Least-privilege scopes: PR write, contents read, issues write. — code requests separate repository-scoped review (PR/checks write) and single-repo checkout (`contents: read`) tokens and validates/revokes grants; the real GitHub App and its scopes have not been created/verified yet.
 - [ ] **B8** Decide review-only vs. may push fix commits. — scaffold defaults to review-only (agent instructed not to push); decision remains open.
 
 ## C. Agent runtime
@@ -100,7 +100,7 @@ The issue should only be closed once the live-verification items (especially **G
 ## Issue MVP scope
 
 - [x] GitHub App webhook receiver (`pull_request` opened/synchronize/reopened/ready_for_review).
-- [x] Token broker minting installation tokens from the App key.
+- [x] Token broker minting least-privilege installation tokens from the App key, with per-run checkout token revocation on cancellation/access revocation.
 - [ ] One agent run in `agent-container` with the diff and repo. — Implementation ready for runtime tests. No real review yet.
 - [ ] Review poster: inline comments anchored to diff lines, `APPROVE` / `REQUEST_CHANGES`, and a check run on the head SHA. — implemented and unit/container tested, not yet live on a real PR.
 - [x] Anchoring inline comments across force-pushes. — Current diff, renamed files, moved anchors, A → B → A pushes and outdated App-owned threads exercised locally. Live GitHub behavior is still part of G1.
@@ -125,7 +125,7 @@ The issue should only be closed once the live-verification items (especially **G
 - [x] Monorepo: pnpm workspaces, TypeScript 7.1.2, Biome, Node test runner, CI verify workflow.
 - [x] `packages/core`: Zod contracts, trigger policy, diff-line anchoring, ports, tests.
 - [x] `packages/db`: Drizzle SQLite schema, migration, `ReviewStore`, settings persistence.
-- [x] `packages/github`: Octokit App gateway, installation token cache, webhook signature verification + payload normalization, tests.
+- [x] `packages/github`: Octokit App gateway, scoped review/checkout credentials, webhook signature verification + payload normalization, tests.
 - [x] `packages/agent`: review prompt, `HttpAgentRunner` client, stub runner.
 - [x] `apps/reviewer`: Hono webhook + dashboard API, default-deny allowlist, dedupe, FIFO recovery queue, fail-closed review service, model catalog, demo mode and seeded runs, tests.
 - [x] `apps/web`: TanStack Start + Router + Query + Form + Table v9 + Pacer; overview, reviews, run detail with polling/retry, installations, settings; server-function BFF.

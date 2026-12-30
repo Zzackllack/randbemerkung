@@ -31,8 +31,9 @@ requirements source is [Configs issue #172](https://github.com/Zzackllack/Config
 - **Drafts, forks, bots:** skipped by default; each is an explicit settings
   toggle. Fork opt-in is called out as executing untrusted code.
 - **Allowlist granularity:** installation ID, stored in SQLite and editable in
-  the UI; new installations always start blocked. Org/repo allowlists can be
-  layered on later.
+  the UI; new installations always start blocked. Suspension or uninstall
+  clears approval and cancels active work, and lifting a suspension requires
+  fresh approval. Org/repo allowlists can be layered on later.
 - **Check name / branding:** configurable in settings, default
   `Randbemerkung`; env default `REVIEW_CHECK_NAME`. App display name comes from
   the GitHub App itself.
@@ -85,7 +86,9 @@ requirements source is [Configs issue #172](https://github.com/Zzackllack/Config
   through the public ingress (tunnel/relay still an open choice).
 - **Secrets:** env-based (E4/E10); production config validation throws on the
   first missing/invalid value. Private key newlines can be written as `\n` in
-  `.env` files.
+  `.env` files; the key must be an unencrypted RSA private key. Dashboard,
+  webhook and agent runner secrets must be distinct. Upstream error bodies are
+  sanitized before reaching run history, checks or logs.
 
 ## Explicit open items
 

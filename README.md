@@ -15,13 +15,13 @@ Progress against the issue checklist: [TODO.md](TODO.md).
 
 ## Stack
 
-| Layer        | Choice                                                                                                                                       |
-| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| Frontend     | TanStack Start, TanStack Router, TanStack Query (+ SSR integration), TanStack Form, TanStack Table v9, TanStack Pacer, React 19, Tailwind v4 |
-| Backend      | Node 24, TypeScript 7, Hono, Zod, Octokit (`@octokit/auth-app`, `@octokit/webhooks-methods`)                                                 |
-| Persistence  | SQLite via `better-sqlite3`, Drizzle ORM + migrations                                                                                        |
-| Agent bridge | `HttpAgentRunner` → agent-container bridge over NetBird; deterministic demo runner locally                                                   |
-| Tooling      | pnpm workspace, Biome, `node:test` + `tsx`, tsdown, Nitro, Docker Compose                                                                    |
+| Layer        | Choice                                                                                                                                                        |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Frontend     | TanStack Start, TanStack Router, TanStack Query (+ SSR integration), TanStack Form, TanStack Table v9, TanStack Pacer, React 19, Tailwind v4, Better Auth 1.7 |
+| Backend      | Node 24, TypeScript 7, Hono, Zod, Octokit (`@octokit/auth-app`, `@octokit/webhooks-methods`)                                                                  |
+| Persistence  | SQLite via `better-sqlite3`, Drizzle ORM + migrations (separate reviewer and web-auth databases)                                                              |
+| Agent bridge | `HttpAgentRunner` → agent-container bridge over NetBird; deterministic demo runner locally                                                                    |
+| Tooling      | pnpm workspace, Biome, `node:test` + `tsx`, tsdown, Nitro, Docker Compose                                                                                     |
 
 ## Quick start (demo mode)
 
@@ -30,14 +30,18 @@ Requires Node 24 and pnpm 12.
 ```sh
 pnpm install
 cp .env.example .env
+pnpm --filter @randbemerkung/web auth:create-admin --email admin@example.test
 pnpm dev
 ```
 
-Open <http://127.0.0.1:3000>. The reviewer starts in demo mode, seeds the
-`demo-org` installation and two review runs, and exposes a **Simulate pull
-request** button. The demo gateway and agent runner exercise the real
-pipeline — settings, allowlist, findings anchoring, verdict and check — without
-GitHub or model credentials.
+The admin CLI prompts for a hidden password (or accepts `--password-stdin`; no
+plaintext password env). Open <http://127.0.0.1:3000> and sign in at `/login`
+with the admin email and password. Auth is always on, including demo mode; the
+web auth DB is `./data/auth.db` locally. The reviewer starts in demo mode,
+seeds the `demo-org` installation and two review runs, and exposes a
+**Simulate pull request** button after admin sign-in. The demo gateway and
+agent runner exercise the real pipeline — settings, allowlist, findings
+anchoring, verdict and check — without GitHub or model credentials.
 
 Useful checks:
 
@@ -114,6 +118,17 @@ Key behaviours:
   to checks or logged are sanitized rather than echoing upstream responses. A
   final check API failure can occur after GitHub has already accepted the
   review.
+- **App-level web auth.** `apps/web` uses Better Auth 1.7 with the official
+  TanStack Start integration (`/api/auth/*`), SQLite sessions and default-deny
+  access. Only allowlisted emails, domains or GitHub logins can sign in; roles
+  are viewer by default and admin for `AUTH_ADMIN_EMAILS`. Email verification is
+  required, public sign-up is disabled, and every Start server function checks
+  the session and role (401 anonymous, 403 denied). Roles are recomputed from
+  env on every request, so allowlist/admin changes apply to existing sessions.
+  OIDC (Authentik, Keycloak, Authelia, Entra ID, Google Workspace), optional
+  GitHub OAuth and a local admin bootstrap are supported. Reviewer `/api/*`
+  stays bearer-token-only and private; the web server forwards optional
+  authenticated actor headers for audit logs only, never as auth.
 - **Real verdict + blocking check.** Verdict maps to `APPROVE`,
   `REQUEST_CHANGES` or `COMMENT`; the check conclusion is exported as
   `check_conclusion`. Setting _Block merge on request-changes verdicts_ to off
@@ -161,9 +176,27 @@ Key behaviours:
    NetBird IP if exposed that way.
 5. **Deploy the frontend separately** with `compose.web.yaml` and a published
    image (`WEB_IMAGE`), pointing `REVIEWER_API_URL` at the reviewer backend and
-   `REVIEWER_API_TOKEN` at its dashboard token. Put Authentik forward-auth in
-   front of the web UI. The web app only calls the backend server-side, so the
-   token never reaches the browser.
+   `REVIEWER_API_TOKEN` at its dashboard token. Set `BETTER_AUTH_SECRET`
+   (≥32 chars), `BETTER_AUTH_URL` to the public https origin, and at least one
+   auth method plus an allowlist/admin rule: configure generic OIDC
+   (`AUTH_OIDC_*`; Authentik works as the OIDC IdP), optional GitHub OAuth with
+   a separate OAuth App, or `AUTH_LOCAL_ADMIN_ENABLED=true` with an admin email
+   and a one-off CLI bootstrap:
+
+   ```sh
+   docker compose -f compose.web.yaml run --rm -it web node create-admin.mjs --email admin@example.com
+   ```
+
+   The web container fails fast in production on missing/invalid auth config,
+   partial provider config, no auth method or no access rule. Auth data lives
+   in the named volume `web-auth` mounted at `/data` (`/data/auth.db`), separate
+   from the reviewer DB; back it up together with the reviewer volume (stop the
+   container or use SQLite's online backup so the file and its `-wal`/`-shm`
+   companions are consistent). Terminate
+   TLS in front of the web app; session cookies become `Secure` when
+   `BETTER_AUTH_URL` is https. Authentik can still sit behind a reverse proxy,
+   but `X-Forwarded-User` and similar headers are never trusted. The web app
+   only calls the backend server-side, so the token never reaches the browser.
 6. **Allow the installation** in the UI after installing the App, then open a PR.
 
 Set `REVIEWER_MODE=production` for the real GitHub App gateway and HTTP agent
@@ -186,6 +219,30 @@ See [.env.example](.env.example). The important groups:
 - [Sysbox runner settings](docs/agent-runner.md#deployment) belong in its own
   secret store. Never pass the complete reviewer env to the runner.
 - Web: `REVIEWER_API_URL`, `REVIEWER_API_TOKEN`, `PORT`.
+- Web auth (always enabled, also in demo):
+  - Core: `BETTER_AUTH_SECRET` (≥32 chars), `BETTER_AUTH_URL` (public origin),
+    `AUTH_DATABASE_PATH` (container `/data/auth.db` or local `./data/auth.db`),
+    `AUTH_MIGRATIONS_DIR` (container `/app/migrations`), optional
+    `AUTH_TRUSTED_ORIGINS` (base URL is always trusted).
+  - Access (default deny): `AUTH_ALLOWED_EMAILS` (exact), `AUTH_ALLOWED_DOMAINS`
+    (exact email domains), `AUTH_ALLOWED_GITHUB_LOGINS` (GitHub logins),
+    `AUTH_ADMIN_EMAILS` (also allowed, admin role).
+  - OIDC: `AUTH_OIDC_ISSUER` (derives `/.well-known/openid-configuration`) or
+    `AUTH_OIDC_DISCOVERY_URL`, `AUTH_OIDC_CLIENT_ID`,
+    `AUTH_OIDC_CLIENT_SECRET`, `AUTH_OIDC_DISPLAY_NAME`, `AUTH_OIDC_ID`
+    (default `oidc`), `AUTH_OIDC_SCOPES` (default `openid,email,profile`).
+    Callback: `${BETTER_AUTH_URL}/api/auth/callback/oidc` (or the configured
+    provider id). Uses discovery JWKS/nonce, PKCE, verified ID tokens and
+    verified emails.
+  - Optional GitHub OAuth: `AUTH_GITHUB_CLIENT_ID`,
+    `AUTH_GITHUB_CLIENT_SECRET`; callback
+    `${BETTER_AUTH_URL}/api/auth/callback/github`. Use a separate GitHub OAuth
+    App, never the reviewer GitHub App or private key.
+  - Local admin fallback: `AUTH_LOCAL_ADMIN_ENABLED=true` plus an email in
+    `AUTH_ADMIN_EMAILS`; create the account with
+    `pnpm --filter @randbemerkung/web auth:create-admin --email admin@example.test`
+    (hidden prompt or `--password-stdin`). Public self-signup and
+    email/password signup (`/api/auth/sign-up/email`) are disabled.
 
 ## Status and open decisions
 
@@ -199,19 +256,23 @@ Implemented scaffold scope:
   check name, model default.
 - Dashboard: overview, runs table with sorting/filtering/URL state, run detail
   with polling and retry, installations allowlist, settings form.
+- App-level web auth: Better Auth 1.7 OIDC/GitHub/local admin, default-deny
+  allowlists, viewer/admin roles, protected server functions, login/sign-out
+  UI and actor metadata forwarded to reviewer audit logs.
 - Both compose stacks and Dockerfiles; demo mode with seeded runs.
 
 Still open (from #172): public ingress choice (tunnel vs relay), live Sysbox
 and model-routing verification, whether the agent may push fixes
-(currently review-only), slash commands, Authentik SSO wiring, evaluation of
-review quality on real PRs, and whether to persist a durable job queue when
-scaling beyond one worker. Post-v1 roadmap: native OpenCode provider
-integration instead of the mandatory OpenAI-compatible relay, configurable web
-search/internet egress via a loopback-safe proxy, trusted/hardened run
-modes and allowlists, conversational review replies on GitHub threads, scoped
-review memory with an audit UI, slimmer split runner/worker images
-(`minimal`, `minimal-dev`, `dind-base`), and portable app-level web
-authentication/SSO — tracked in
+(currently review-only), slash commands, live Authentik OIDC verification on a
+real deployment, evaluation of review quality on real PRs, and whether to
+persist a durable job queue when scaling beyond one worker. Post-v1 roadmap:
+native OpenCode provider integration instead of the mandatory OpenAI-compatible
+relay, configurable web search/internet egress via a loopback-safe proxy,
+trusted/hardened run modes and allowlists, conversational review replies on
+GitHub threads, scoped review memory with an audit UI, slimmer split
+runner/worker images (`minimal`, `minimal-dev`, `dind-base`), and remaining web
+auth follow-ups (live IdP/GitHub OAuth browser proof, optional passkeys,
+durable audit UI) — tracked in
 [TODO.md](TODO.md#post-v1-roadmap-agreed-direction-not-started).
 
 ## License

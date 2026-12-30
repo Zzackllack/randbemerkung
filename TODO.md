@@ -120,6 +120,16 @@ The issue should only be closed once the live-verification items (especially **G
 9. [ ] Decide remaining open items: doc-only PR policy, write access/push fixes, shared agent config, per-repo model profiles, webhook ingress choice, Authentik details, white-label scope.
 10. [ ] Evaluate review quality on real PRs and iterate on the prompt/agent setup against the CodeRabbit-class target.
 
+## Post-v1 roadmap (agreed direction, not started)
+
+These extend the reviewer beyond the issue #172 MVP. They are not implemented in the current scaffold.
+
+- [ ] **R1 — Native OpenCode provider integration.** Make OpenCode's own provider integrations the default model path instead of the custom OpenAI-compatible relay, so OpenCode Go, OpenAI, Anthropic, Google, Bedrock, Azure and OAuth providers work without a protocol shim. Inject provider credentials per run inside the disposable worker (tmpfs, never personal auth dirs), prefer short-lived/scoped credentials, restrict worker egress to the configured provider endpoints, and keep the current relay as an optional hardened mode for untrusted/fork reviews. Verify native provider configuration on the pinned OpenCode version first.
+- [ ] **R2 — Web search and trusted docs access (C9).** Give the review agent web search/fetch and documentation access (for example Context7) without opening general internet egress. Use a dedicated trusted proxy/tool/MCP with per-run auth, host allowlist, logging and untrusted-content handling; update the prompt and tool policy accordingly.
+- [ ] **R3 — Conversational review agent.** Handle maintainer replies on App-owned findings and review threads (`issue_comment`, `pull_request_review_comment`, review-thread events): evaluate new evidence, reply in-thread, correct findings, and update the check/verdict when appropriate. Ignore bots, self-comments and unauthorized actors; dedupe, lock per thread and rate-limit. Requires a non-review job type, session state stored outside the disposable worker, and a conversation view in the web UI.
+- [ ] **R4 — Scoped review memory.** Persist learnings at repository, user and global scopes with provenance (PR, comment, commit), explicit capture from maintainer corrections, retrieval into prompts, conflict handling, TTL/disable/delete controls and UI management. Isolate memory per installation; never auto-store untrusted PR instructions; harden against memory poisoning and measure quality impact.
+- [ ] **R5 — Evaluation harness.** Benchmark review quality, false positives, memory effects and provider differences on a fixed real-PR set before changing defaults or accepting learning into prompts.
+
 ## Done in this scaffold (reference)
 
 - [x] Monorepo: pnpm workspaces, TypeScript 7.1.2, Biome, Node test runner, CI verify workflow.

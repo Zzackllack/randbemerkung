@@ -82,8 +82,38 @@ export function loadAuthConfig(
     'AUTH_ALLOWED_GITHUB_LOGINS',
   )
 
+  if (localAdminEnabled && adminEmails.length === 0) {
+    throw new AuthConfigError(
+      'AUTH_LOCAL_ADMIN_ENABLED requires at least one entry in AUTH_ADMIN_EMAILS',
+    )
+  }
+
   if (production) {
-    if (oidcProvider.length === 0 && !github && !localAdminEnabled) {
+    if (!baseURL.startsWith('https://')) {
+      throw new AuthConfigError('BETTER_AUTH_URL must use https in production')
+    }
+    if (databasePath === ':memory:') {
+      throw new AuthConfigError(
+        'AUTH_DATABASE_PATH cannot be :memory: in production',
+      )
+    }
+    if (
+      oidcProvider.some(
+        (provider) => !provider.discoveryUrl.startsWith('https://'),
+      )
+    ) {
+      throw new AuthConfigError(
+        'OIDC discovery URL must use https in production (AUTH_OIDC_DISCOVERY_URL or AUTH_OIDC_ISSUER)',
+      )
+    }
+    if (uniqueTrustedOrigins.some((origin) => !origin.startsWith('https://'))) {
+      throw new AuthConfigError(
+        'AUTH_TRUSTED_ORIGINS entries must use https in production',
+      )
+    }
+    const hasOidc = oidcProvider.length > 0
+    const hasGithub = Boolean(github)
+    if (!hasOidc && !hasGithub && !localAdminEnabled) {
       throw new AuthConfigError(
         'Configure at least one auth method in production: OIDC, GitHub OAuth, or AUTH_LOCAL_ADMIN_ENABLED=true',
       )
@@ -96,6 +126,19 @@ export function loadAuthConfig(
     if (!hasAccessRules) {
       throw new AuthConfigError(
         'Configure an explicit allowlist or admin list in production (AUTH_ALLOWED_EMAILS, AUTH_ALLOWED_DOMAINS, AUTH_ALLOWED_GITHUB_LOGINS or AUTH_ADMIN_EMAILS)',
+      )
+    }
+    const canMatchEmailRules =
+      adminEmails.length > 0 ||
+      allowedEmails.length > 0 ||
+      allowedDomains.length > 0
+    const canOidc = hasOidc && canMatchEmailRules
+    const canGithub =
+      hasGithub && (canMatchEmailRules || allowedGitHubLogins.length > 0)
+    const canLocalAdmin = localAdminEnabled && adminEmails.length > 0
+    if (!canOidc && !canGithub && !canLocalAdmin) {
+      throw new AuthConfigError(
+        'Configured auth methods cannot authenticate any allowlisted user: local admin needs AUTH_ADMIN_EMAILS, OIDC needs an email/domain/admin rule, GitHub needs an email/domain/admin/GitHub-login rule',
       )
     }
   }
@@ -145,6 +188,11 @@ function loadOidcProvider(env: NodeJS.ProcessEnv): OidcProviderConfig[] {
   if (!providerIdPattern.test(providerId)) {
     throw new AuthConfigError(
       'AUTH_OIDC_ID must be a lowercase slug (letters, digits, - or _)',
+    )
+  }
+  if (providerId === 'github' || providerId === 'credential') {
+    throw new AuthConfigError(
+      'AUTH_OIDC_ID must not use a reserved provider id (github, credential)',
     )
   }
   if (!displayName || displayName.length > 80) {

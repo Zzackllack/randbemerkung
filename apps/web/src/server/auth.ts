@@ -1,7 +1,7 @@
 import { betterAuth } from 'better-auth'
 import { drizzleAdapter } from 'better-auth/adapters/drizzle'
 import { APIError, createAuthMiddleware } from 'better-auth/api'
-import { admin, genericOAuth } from 'better-auth/plugins'
+import { genericOAuth } from 'better-auth/plugins'
 import { tanstackStartCookies } from 'better-auth/tanstack-start'
 import { eq } from 'drizzle-orm'
 import { loadAuthConfig, type WebAuthConfig } from './auth-config'
@@ -17,6 +17,40 @@ function identityFromUser(user: Record<string, unknown>): AuthIdentity {
     emailVerified: user.emailVerified === true,
     githubLogin: typeof user.githubLogin === 'string' ? user.githubLogin : null,
   }
+}
+
+function containsForbiddenBodyField(
+  value: unknown,
+  forbidden: Set<string>,
+  depth = 0,
+): boolean {
+  if (depth > 6 || value === null || value === undefined) return false
+  if (
+    typeof URLSearchParams !== 'undefined' &&
+    value instanceof URLSearchParams
+  ) {
+    for (const key of forbidden) {
+      if (value.has(key)) return true
+    }
+    return false
+  }
+  if (typeof FormData !== 'undefined' && value instanceof FormData) {
+    for (const key of forbidden) {
+      if (value.has(key)) return true
+    }
+    return false
+  }
+  if (Array.isArray(value)) {
+    return value.some((item) =>
+      containsForbiddenBodyField(item, forbidden, depth + 1),
+    )
+  }
+  if (typeof value !== 'object') return false
+  for (const [key, child] of Object.entries(value)) {
+    if (forbidden.has(key)) return true
+    if (containsForbiddenBodyField(child, forbidden, depth + 1)) return true
+  }
+  return false
 }
 
 function accessDeniedError(reason: 'email_unverified' | 'not_allowed') {
@@ -59,13 +93,6 @@ export function createWebAuth(config: WebAuthConfig) {
       }),
     )
   }
-
-  plugins.push(
-    admin({
-      defaultRole: 'viewer',
-      adminRoles: ['admin'],
-    }),
-  )
 
   // Must stay last so cookie writes go through TanStack Start's helpers.
   plugins.push(tanstackStartCookies())
@@ -111,7 +138,7 @@ export function createWebAuth(config: WebAuthConfig) {
             error:
               decision.reason === 'email_unverified'
                 ? 'email_not_verified'
-                : 'access_denied',
+                : 'allowlist_denied',
             errorDescription:
               decision.reason === 'email_unverified'
                 ? 'Verify your email address before signing in.'
@@ -153,9 +180,12 @@ export function createWebAuth(config: WebAuthConfig) {
         enabled: false,
       },
     },
+    // Fetch Request has no trustworthy client IP by default (proxies may or
+    // may not set X-Forwarded-For), so Better Auth's shared per-path bucket
+    // would either lock everyone out or be spoofable. Rate-limit at the TLS
+    // proxy / IdP instead until explicit trusted-proxy IP config is added.
     rateLimit: {
-      enabled: config.production,
-      storage: 'memory',
+      enabled: false,
     },
     advanced: {
       useSecureCookies: config.baseURL.startsWith('https://'),
@@ -170,16 +200,15 @@ export function createWebAuth(config: WebAuthConfig) {
     },
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
-        const body = ctx.body
         if (
-          body &&
-          typeof body === 'object' &&
-          'githubLogin' in body &&
-          body.githubLogin !== undefined
+          containsForbiddenBodyField(
+            ctx.body,
+            new Set(['githubLogin', 'emailVerified']),
+          )
         ) {
           throw APIError.from('BAD_REQUEST', {
             code: 'FIELD_NOT_ALLOWED',
-            message: 'githubLogin cannot be set by clients',
+            message: 'githubLogin and emailVerified cannot be set by clients',
           })
         }
       }),

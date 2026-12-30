@@ -108,6 +108,7 @@ function RunDetailPage() {
                 type="button"
                 className="btn"
                 disabled={isActive || retry.isPending}
+                aria-busy={retry.isPending}
                 onClick={() => retry.mutate()}
               >
                 {retry.isPending ? (
@@ -139,7 +140,10 @@ function RunDetailPage() {
           </div>
         </div>
         {retry.isError ? (
-          <p className="mt-4 rounded-lg bg-bad-soft px-3 py-2 text-sm text-bad">
+          <p
+            role="alert"
+            className="mt-4 rounded-lg bg-bad-soft px-3 py-2 text-sm text-bad"
+          >
             {displayError(retry.error, 'Could not queue a retry.')}
           </p>
         ) : null}

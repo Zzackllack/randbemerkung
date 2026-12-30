@@ -25,6 +25,7 @@ const seen: Seen[] = []
 let server: ReturnType<typeof createServer>
 let previousUrl: string | undefined
 let previousToken: string | undefined
+let previousDashboardToken: string | undefined
 
 function respond(response: import('node:http').ServerResponse, body: unknown) {
   response.writeHead(200, { 'content-type': 'application/json' })
@@ -128,6 +129,7 @@ before(async () => {
   assert.ok(address && typeof address !== 'string')
   previousUrl = process.env.REVIEWER_API_URL
   previousToken = process.env.REVIEWER_API_TOKEN
+  previousDashboardToken = process.env.DASHBOARD_API_TOKEN
   process.env.REVIEWER_API_URL = `http://127.0.0.1:${address.port}`
   process.env.REVIEWER_API_TOKEN = 'reviewer-token-value'
   delete process.env.DASHBOARD_API_TOKEN
@@ -138,6 +140,11 @@ after(async () => {
   else process.env.REVIEWER_API_URL = previousUrl
   if (previousToken === undefined) delete process.env.REVIEWER_API_TOKEN
   else process.env.REVIEWER_API_TOKEN = previousToken
+  if (previousDashboardToken === undefined) {
+    delete process.env.DASHBOARD_API_TOKEN
+  } else {
+    process.env.DASHBOARD_API_TOKEN = previousDashboardToken
+  }
   server.closeAllConnections()
   await new Promise<void>((resolve) => server.close(() => resolve()))
 })

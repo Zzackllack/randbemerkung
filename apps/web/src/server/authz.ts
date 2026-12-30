@@ -29,9 +29,11 @@ export function evaluateAccess(
     return { allowed: false, reason: 'email_unverified' }
   }
   const email = normalizeEmail(identity.email)
-  if (!email) {
+  const parts = email.split('@')
+  if (parts.length !== 2 || !parts[0] || !parts[1]) {
     return { allowed: false, reason: 'not_allowed' }
   }
+  const domain = parts[1]
 
   if (config.adminEmails.includes(email)) {
     return { allowed: true, role: 'admin' }
@@ -41,8 +43,7 @@ export function evaluateAccess(
     return { allowed: true, role: 'viewer' }
   }
 
-  const domain = email.split('@')[1]
-  if (domain && config.allowedDomains.includes(domain)) {
+  if (config.allowedDomains.includes(domain)) {
     return { allowed: true, role: 'viewer' }
   }
 
@@ -56,38 +57,4 @@ export function evaluateAccess(
 
 export function normalizeEmail(email: string): string {
   return email.trim().toLowerCase()
-}
-
-/**
- * Only allow same-origin relative paths. Rejects protocol-relative URLs,
- * backslashes, control characters and the login page itself.
- */
-export function sanitizeRedirectPath(input: unknown): string {
-  if (typeof input !== 'string') return '/'
-  const value = input.trim()
-  if (
-    !value.startsWith('/') ||
-    value.startsWith('//') ||
-    value.includes('\\') ||
-    hasControlCharacter(value)
-  ) {
-    return '/'
-  }
-  let parsed: URL
-  try {
-    parsed = new URL(value, 'http://randbemerkung.local')
-  } catch {
-    return '/'
-  }
-  if (parsed.origin !== 'http://randbemerkung.local') return '/'
-  if (parsed.pathname === '/login') return '/'
-  return `${parsed.pathname}${parsed.search}${parsed.hash}`
-}
-
-function hasControlCharacter(value: string): boolean {
-  for (let index = 0; index < value.length; index++) {
-    const code = value.charCodeAt(index)
-    if (code <= 0x1f || code === 0x7f) return true
-  }
-  return false
 }

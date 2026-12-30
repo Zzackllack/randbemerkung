@@ -14,11 +14,6 @@ export const user = sqliteTable('user', {
     .notNull()
     .default(false),
   image: text('image'),
-  // Better Auth admin plugin fields.
-  role: text('role').notNull().default('viewer'),
-  banned: integer('banned', { mode: 'boolean' }).notNull().default(false),
-  banReason: text('ban_reason'),
-  banExpires: integer('ban_expires', { mode: 'timestamp_ms' }),
   // GitHub OAuth login mapped from the verified GitHub profile.
   githubLogin: text('github_login'),
   createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
@@ -36,7 +31,6 @@ export const session = sqliteTable(
     expiresAt: integer('expires_at', { mode: 'timestamp_ms' }).notNull(),
     ipAddress: text('ip_address'),
     userAgent: text('user_agent'),
-    impersonatedBy: text('impersonated_by'),
     createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
     updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull(),
   },

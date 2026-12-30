@@ -1,3 +1,4 @@
+import { useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import {
   GitPullRequest,
@@ -8,6 +9,7 @@ import {
 } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { authClient } from '@/lib/auth-client'
+import { displayError } from '@/lib/errors'
 import type { Actor } from '@/server/authz'
 
 const navigation = [
@@ -100,42 +102,62 @@ function SessionBox({
   actor: Actor
   compact?: boolean
 }) {
+  const queryClient = useQueryClient()
   const [signingOut, setSigningOut] = useState(false)
+  const [error, setError] = useState<string | null>(null)
 
   async function signOut() {
+    if (signingOut) return
     setSigningOut(true)
+    setError(null)
     try {
-      await authClient.signOut()
-    } finally {
+      const result = await authClient.signOut()
+      if (result?.error) {
+        setError(result.error.message ?? 'Could not sign out.')
+        return
+      }
+      queryClient.clear()
       window.location.assign('/login')
+    } catch (caught) {
+      setError(displayError(caught, 'Could not sign out.'))
+    } finally {
+      setSigningOut(false)
     }
   }
 
   if (compact) {
     return (
-      <div className="flex min-w-0 items-center gap-2">
-        <span className="truncate text-xs text-muted" title={actor.email}>
-          {actor.email}
-        </span>
-        <span
-          className={
-            actor.role === 'admin'
-              ? 'badge badge-accent'
-              : 'badge badge-neutral'
-          }
-        >
-          {actor.role}
-        </span>
-        <button
-          type="button"
-          className="btn btn-sm btn-ghost px-2"
-          disabled={signingOut}
-          onClick={() => void signOut()}
-          aria-label="Sign out"
-          title="Sign out"
-        >
-          <LogOut aria-hidden="true" className="size-4" />
-        </button>
+      <div className="flex min-w-0 flex-col items-end gap-1">
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="truncate text-xs text-muted" title={actor.email}>
+            {actor.email}
+          </span>
+          <span
+            className={
+              actor.role === 'admin'
+                ? 'badge badge-accent'
+                : 'badge badge-neutral'
+            }
+          >
+            {actor.role}
+          </span>
+          <button
+            type="button"
+            className="btn btn-sm btn-ghost px-2"
+            disabled={signingOut}
+            aria-busy={signingOut}
+            onClick={() => void signOut()}
+            aria-label="Sign out"
+            title="Sign out"
+          >
+            <LogOut aria-hidden="true" className="size-4" />
+          </button>
+        </div>
+        {error ? (
+          <p role="alert" className="text-xs text-bad">
+            {error}
+          </p>
+        ) : null}
       </div>
     )
   }
@@ -162,12 +184,18 @@ function SessionBox({
           type="button"
           className="btn btn-sm"
           disabled={signingOut}
+          aria-busy={signingOut}
           onClick={() => void signOut()}
         >
           <LogOut aria-hidden="true" className="size-3.5" />
           {signingOut ? 'Signing out…' : 'Sign out'}
         </button>
       </div>
+      {error ? (
+        <p role="alert" className="mt-2 text-xs text-bad">
+          {error}
+        </p>
+      ) : null}
     </div>
   )
 }

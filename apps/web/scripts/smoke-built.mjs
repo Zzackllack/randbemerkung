@@ -1,0 +1,529 @@
+import assert from 'node:assert/strict'
+import { spawn, spawnSync } from 'node:child_process'
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+} from 'node:fs'
+import { createServer as createHttpServer } from 'node:http'
+import { createServer as createNetServer } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
+import { fileURLToPath } from 'node:url'
+import Database from 'better-sqlite3'
+import { toJSON } from 'seroval'
+
+const webDir = fileURLToPath(new URL('../', import.meta.url))
+const outputEntry = join(webDir, '.output/server/index.mjs')
+const cliEntry = join(webDir, 'dist/cli/create-admin.mjs')
+if (!existsSync(outputEntry) || !existsSync(cliEntry)) {
+  console.error(
+    'Built web output is missing. Run `pnpm --filter @randbemerkung/web build` first.',
+  )
+  process.exit(1)
+}
+
+const appOrigin = 'https://app.example.test'
+const authSecret = 'built-smoke-secret-0123456789abcdef0123456789abcdef'
+const reviewerToken = 'built-smoke-reviewer-token'
+const adminEmail = 'admin@example.test'
+const adminPassword = 'admin-password-1234'
+const migrationDir = join(webDir, 'drizzle')
+const tempDir = mkdtempSync(join(tmpdir(), 'rb-web-built-smoke-'))
+const databasePath = join(tempDir, 'auth.db')
+const children = []
+
+const now = new Date().toISOString()
+const sampleRun = {
+  id: 'run-1',
+  installationId: 1,
+  repoFullName: 'demo-org/sample',
+  prNumber: 42,
+  prTitle: 'Built smoke PR',
+  prAuthor: 'dev',
+  headSha: 'a'.repeat(40),
+  baseSha: 'b'.repeat(40),
+  trigger: 'manual',
+  status: 'queued',
+  verdict: null,
+  summary: null,
+  model: 'go-kimi-k3',
+  effectiveModel: null,
+  checkName: null,
+  checkRunId: null,
+  checkConclusion: null,
+  reviewId: null,
+  reviewUrl: null,
+  error: null,
+  createdAt: now,
+  startedAt: null,
+  finishedAt: null,
+}
+const sampleInstallation = {
+  id: 1,
+  accountLogin: 'demo-org',
+  accountType: 'Organization',
+  state: 'active',
+  allowed: true,
+  createdAt: now,
+  updatedAt: now,
+}
+const settings = {
+  defaultModel: 'go-kimi-k3',
+  checkName: 'Randbemerkung',
+  blockOnRequestChanges: true,
+  reviewDrafts: false,
+  reviewForks: false,
+  reviewBots: false,
+}
+
+function readNodeRequestBody(request) {
+  return new Promise((resolve) => {
+    const chunks = []
+    request.on('data', (chunk) => chunks.push(chunk))
+    request.on('end', () =>
+      resolve(Buffer.concat(chunks).toString('utf8') || undefined),
+    )
+  })
+}
+
+const reviewerRequests = []
+const reviewer = createHttpServer((request, response) => {
+  void (async () => {
+    const rawBody = await readNodeRequestBody(request)
+    reviewerRequests.push({
+      method: request.method ?? 'GET',
+      url: request.url ?? '/',
+      headers: request.headers,
+      body: rawBody ? JSON.parse(rawBody) : undefined,
+    })
+    const send = (body) => {
+      response.writeHead(200, { 'content-type': 'application/json' })
+      response.end(JSON.stringify(body))
+    }
+    const url = request.url ?? '/'
+    if (url === '/api/overview') {
+      return send({
+        counts: { total: 1, queued: 1, running: 0, completed: 0, failed: 0 },
+        installations: { total: 1, allowed: 1 },
+        recentRuns: [sampleRun],
+        runtime: {
+          mode: 'demo',
+          agentRunner: 'demo-agent',
+          githubAppConfigured: false,
+          webhookConfigured: false,
+        },
+        models: ['go-kimi-k3'],
+      })
+    }
+    if (url.startsWith('/api/runs?') || url === '/api/runs') {
+      return send({ runs: [sampleRun] })
+    }
+    if (url === '/api/runs/run-1/retry') return send({ run: sampleRun })
+    if (url === '/api/runs/run-1') return send({ ...sampleRun, findings: [] })
+    if (url === '/api/installations') {
+      return send({ installations: [sampleInstallation] })
+    }
+    if (url.startsWith('/api/installations/')) {
+      return send({ installation: sampleInstallation })
+    }
+    if (url === '/api/settings' && request.method === 'GET') {
+      return send({ settings })
+    }
+    if (url === '/api/settings' && request.method === 'PUT') {
+      return send({ settings: rawBody ? JSON.parse(rawBody) : settings })
+    }
+    if (url === '/api/models') {
+      return send({
+        models: [{ id: 'go-kimi-k3', label: 'go-kimi-k3' }],
+        source: 'fallback',
+      })
+    }
+    if (url === '/api/demo/simulate') {
+      return send({ status: 'queued', runId: 'run-1' })
+    }
+    response.writeHead(404, { 'content-type': 'application/json' })
+    response.end(JSON.stringify({ error: 'not found' }))
+  })()
+})
+
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const server = createNetServer()
+    server.once('error', reject)
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address()
+      if (!address || typeof address === 'string') {
+        reject(new Error('Could not allocate a port'))
+        return
+      }
+      const port = address.port
+      server.close(() => resolve(port))
+    })
+  })
+}
+
+function serverEnv(port, overrides = {}) {
+  const env = {}
+  for (const [key, value] of Object.entries(process.env)) {
+    if (
+      key.startsWith('AUTH_') ||
+      key.startsWith('BETTER_AUTH_') ||
+      key.startsWith('REVIEWER_') ||
+      key === 'DASHBOARD_API_TOKEN' ||
+      key === 'NODE_ENV'
+    ) {
+      continue
+    }
+    env[key] = value
+  }
+  return {
+    ...env,
+    NODE_ENV: 'production',
+    HOST: '127.0.0.1',
+    PORT: String(port),
+    BETTER_AUTH_SECRET: authSecret,
+    BETTER_AUTH_URL: appOrigin,
+    AUTH_DATABASE_PATH: databasePath,
+    AUTH_MIGRATIONS_DIR: migrationDir,
+    AUTH_LOCAL_ADMIN_ENABLED: 'true',
+    AUTH_ADMIN_EMAILS: adminEmail,
+    REVIEWER_API_URL: reviewerUrl,
+    REVIEWER_API_TOKEN: reviewerToken,
+    ...overrides,
+  }
+}
+
+function startServer(env) {
+  const child = spawn(process.execPath, ['.output/server/index.mjs'], {
+    cwd: webDir,
+    env,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
+  const logs = []
+  child.stdout.on('data', (chunk) => logs.push(chunk.toString()))
+  child.stderr.on('data', (chunk) => logs.push(chunk.toString()))
+  children.push(child)
+  return { child, logs }
+}
+
+async function waitForServer(child, logs, port) {
+  const base = `http://127.0.0.1:${port}`
+  for (let attempt = 0; attempt < 100; attempt++) {
+    if (child.exitCode !== null) {
+      throw new Error(`server exited ${child.exitCode}\n${logs.join('')}`)
+    }
+    try {
+      const response = await fetch(`${base}/login`)
+      if (response.ok) return
+    } catch {}
+    await delay(100)
+  }
+  throw new Error(`server did not become ready\n${logs.join('')}`)
+}
+
+async function stopServer(child) {
+  if (child.exitCode !== null) return
+  child.kill('SIGTERM')
+  for (let attempt = 0; attempt < 80; attempt++) {
+    if (child.exitCode !== null) return
+    await delay(50)
+  }
+  child.kill('SIGKILL')
+}
+
+function cookieHeader(response) {
+  return (response.headers.getSetCookie?.() ?? [])
+    .map((cookie) => cookie.split(';')[0])
+    .join('; ')
+}
+
+function uploadedServerFnIds() {
+  const ssrDir = join(webDir, '.output/server/_ssr')
+  const file = readdirSync(ssrDir).find((name) =>
+    /^functions-.*\.mjs$/.test(name),
+  )
+  assert.ok(file, 'compiled functions module not found')
+  const source = readFileSync(join(ssrDir, file), 'utf8')
+  const idFor = (name) => {
+    const match = source.match(
+      new RegExp(`id:\\s*"([a-f0-9]+)",\\s*name:\\s*"${name}"`),
+    )
+    assert.ok(match, `server function id not found for ${name}`)
+    return match[1]
+  }
+  return {
+    getOverview: idFor('getOverview'),
+    retryRun: idFor('retryRun'),
+  }
+}
+
+function assertNoServerAuthInPublicAssets() {
+  const publicDir = join(webDir, '.output/public')
+  const files = []
+  const walk = (dir) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const path = join(dir, entry.name)
+      if (entry.isDirectory()) walk(path)
+      else files.push(path)
+    }
+  }
+  walk(publicDir)
+  const forbidden = [
+    authSecret,
+    reviewerToken,
+    'createWebAuth',
+    'resolveAuthState',
+    'loadAuthConfig',
+    'better-sqlite3',
+    'auth-schema',
+  ]
+  for (const file of files) {
+    if (!/\.(?:js|css|html|json|map)$/.test(file)) continue
+    const text = readFileSync(file, 'utf8')
+    for (const needle of forbidden) {
+      assert.equal(
+        text.includes(needle),
+        false,
+        `public asset ${file} contains forbidden server-only marker ${needle}`,
+      )
+    }
+  }
+}
+
+let reviewerUrl = ''
+
+try {
+  await new Promise((resolve) =>
+    reviewer.listen(0, '127.0.0.1', () => resolve()),
+  )
+  const reviewerAddress = reviewer.address()
+  assert.ok(reviewerAddress && typeof reviewerAddress !== 'string')
+  reviewerUrl = `http://127.0.0.1:${reviewerAddress.port}`
+
+  // 1. Bundled CLI creates the local admin in the temp auth DB.
+  const cli = spawnSync(
+    process.execPath,
+    [cliEntry, '--email', adminEmail, '--password-stdin'],
+    {
+      cwd: webDir,
+      env: serverEnv(0),
+      input: adminPassword,
+      encoding: 'utf8',
+      timeout: 30_000,
+    },
+  )
+  assert.equal(
+    cli.status,
+    0,
+    `create-admin failed:\n${cli.stdout}\n${cli.stderr}`,
+  )
+  assert.match(cli.stdout, /Created local admin/)
+  console.log('PASS built CLI bootstrap')
+
+  // 2. Production config fail-fast with exit code 1.
+  const failPort = await freePort()
+  const failed = spawnSync(process.execPath, ['.output/server/index.mjs'], {
+    cwd: webDir,
+    env: serverEnv(failPort, { BETTER_AUTH_SECRET: '' }),
+    encoding: 'utf8',
+    timeout: 20_000,
+  })
+  assert.notEqual(failed.status, 0)
+  assert.match(`${failed.stdout}${failed.stderr}`, /BETTER_AUTH_SECRET/)
+  console.log('PASS built fail-fast production config')
+
+  // 3. Start production server and verify startup migrations.
+  const port = await freePort()
+  const base = `http://127.0.0.1:${port}`
+  const first = startServer(serverEnv(port))
+  await waitForServer(first.child, first.logs, port)
+  assert.match(first.logs.join(''), /web_auth_ready/)
+  const db = new Database(databasePath, { readonly: true })
+  try {
+    const tables = db
+      .prepare("select name from sqlite_master where type = 'table'")
+      .all()
+      .map((row) => row.name)
+    for (const table of ['user', 'session', 'account', 'verification']) {
+      assert.ok(tables.includes(table), `missing auth table ${table}`)
+    }
+  } finally {
+    db.close()
+  }
+  console.log('PASS built startup migrations')
+
+  // 4. Public login/route guards and real HTTP auth endpoints.
+  const loginPage = await fetch(`${base}/login`)
+  assert.equal(loginPage.status, 200)
+  assert.match(await loginPage.text(), /Sign in/)
+  assert.match(loginPage.headers.get('cache-control') ?? '', /no-store/)
+  const anonymousRoot = await fetch(`${base}/`, { redirect: 'manual' })
+  assert.ok([301, 302, 303, 307, 308].includes(anonymousRoot.status))
+  assert.match(anonymousRoot.headers.get('location') ?? '', /\/login/)
+
+  const crossOriginSignIn = await fetch(`${base}/api/auth/sign-in/email`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      origin: 'https://evil.example',
+    },
+    body: JSON.stringify({ email: adminEmail, password: adminPassword }),
+  })
+  assert.equal(crossOriginSignIn.status, 403)
+
+  const signIn = await fetch(`${base}/api/auth/sign-in/email`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', origin: appOrigin },
+    body: JSON.stringify({ email: adminEmail, password: adminPassword }),
+  })
+  assert.equal(signIn.status, 200)
+  assert.match(cookieHeader(signIn), /session_token=/)
+  assert.match(signIn.headers.get('cache-control') ?? '', /no-store/)
+  const cookie = cookieHeader(signIn)
+
+  const session = await fetch(`${base}/api/auth/get-session`, {
+    headers: { cookie },
+  })
+  assert.equal(session.status, 200)
+  const sessionBody = await session.json()
+  assert.equal(sessionBody?.user?.email, adminEmail)
+  assert.match(session.headers.get('cache-control') ?? '', /no-store/)
+
+  const adminEndpoint = await fetch(`${base}/api/auth/admin/list-users`, {
+    headers: { cookie },
+  })
+  assert.ok([401, 403, 404].includes(adminEndpoint.status))
+  console.log(
+    'PASS real HTTP auth handler, CSRF, cookies and admin plugin removal',
+  )
+
+  // 5. Real HTTP server function semantics and actor headers.
+  const ids = uploadedServerFnIds()
+  const unauthFn = await fetch(`${base}/_serverFn/${ids.getOverview}`, {
+    headers: { 'sec-fetch-site': 'same-origin' },
+  })
+  assert.equal(unauthFn.status, 401)
+  assert.match(unauthFn.headers.get('cache-control') ?? '', /no-store/)
+
+  const headers = { cookie, 'sec-fetch-site': 'same-origin' }
+  const readFn = await fetch(`${base}/_serverFn/${ids.getOverview}`, {
+    headers,
+  })
+  const readFnBody = await readFn.text()
+  assert.equal(readFn.status, 200, readFnBody)
+  assert.match(readFn.headers.get('cache-control') ?? '', /no-store/)
+  assert.match(readFnBody, /run-1/)
+  const overviewRequest = reviewerRequests.findLast(
+    (request) => request.url === '/api/overview',
+  )
+  assert.ok(overviewRequest)
+  assert.equal(overviewRequest.headers.authorization, `Bearer ${reviewerToken}`)
+  assert.equal(
+    overviewRequest.headers['x-randbemerkung-actor-email'],
+    adminEmail,
+  )
+  assert.equal(overviewRequest.headers['x-randbemerkung-actor-role'], 'admin')
+
+  const retryFn = await fetch(`${base}/_serverFn/${ids.retryRun}`, {
+    method: 'POST',
+    headers: {
+      ...headers,
+      origin: appOrigin,
+      'content-type': 'application/json',
+      'x-tsr-serverfn': 'true',
+    },
+    body: JSON.stringify(toJSON({ data: { id: 'run-1' } })),
+  })
+  const retryBody = await retryFn.text()
+  assert.equal(retryFn.status, 200, retryBody)
+  assert.match(retryBody, /run-1/)
+  const retryRequest = reviewerRequests.findLast(
+    (request) => request.url === '/api/runs/run-1/retry',
+  )
+  assert.equal(retryRequest?.method, 'POST')
+  assert.equal(retryRequest.headers['x-randbemerkung-actor-role'], 'admin')
+
+  const crossOriginFn = await fetch(`${base}/_serverFn/${ids.retryRun}`, {
+    method: 'POST',
+    headers: {
+      cookie,
+      origin: 'https://evil.example',
+      'content-type': 'application/json',
+      'x-tsr-serverfn': 'true',
+    },
+    body: JSON.stringify(toJSON({ data: { id: 'run-1' } })),
+  })
+  assert.equal(crossOriginFn.status, 403)
+  console.log('PASS real HTTP server function 401/200, CSRF and actor headers')
+
+  // 6. Restart with same DB, demote existing admin to viewer; session persists
+  //    and mutation is rejected with HTTP 403.
+  await stopServer(first.child)
+  const secondPort = await freePort()
+  const secondBase = `http://127.0.0.1:${secondPort}`
+  const second = startServer(
+    serverEnv(secondPort, {
+      AUTH_ADMIN_EMAILS: 'other-admin@example.test',
+      AUTH_ALLOWED_EMAILS: adminEmail,
+    }),
+  )
+  await waitForServer(second.child, second.logs, secondPort)
+  const readAfterRestart = await fetch(
+    `${secondBase}/_serverFn/${ids.getOverview}`,
+    { headers: { cookie, 'sec-fetch-site': 'same-origin' } },
+  )
+  assert.equal(readAfterRestart.status, 200)
+  const deniedMutation = await fetch(
+    `${secondBase}/_serverFn/${ids.retryRun}`,
+    {
+      method: 'POST',
+      headers: {
+        cookie,
+        'sec-fetch-site': 'same-origin',
+        origin: appOrigin,
+        'content-type': 'application/json',
+        'x-tsr-serverfn': 'true',
+      },
+      body: JSON.stringify(toJSON({ data: { id: 'run-1' } })),
+    },
+  )
+  assert.equal(deniedMutation.status, 403)
+  assert.match(await deniedMutation.text(), /Admin role required/)
+  await stopServer(second.child)
+  console.log('PASS restart persistence, env role recheck and HTTP 403')
+
+  // 7. Logout invalidates the session.
+  const thirdPort = await freePort()
+  const thirdBase = `http://127.0.0.1:${thirdPort}`
+  const third = startServer(serverEnv(thirdPort))
+  await waitForServer(third.child, third.logs, thirdPort)
+  const logout = await fetch(`${thirdBase}/api/auth/sign-out`, {
+    method: 'POST',
+    headers: {
+      cookie,
+      origin: appOrigin,
+      'content-type': 'application/json',
+    },
+    body: '{}',
+  })
+  assert.equal(logout.status, 200)
+  const afterLogout = await fetch(`${thirdBase}/_serverFn/${ids.getOverview}`, {
+    headers: { cookie, 'sec-fetch-site': 'same-origin' },
+  })
+  assert.equal(afterLogout.status, 401)
+  await stopServer(third.child)
+  console.log('PASS logout invalidation')
+
+  // 8. Client bundle contains no server auth modules or secret values.
+  assertNoServerAuthInPublicAssets()
+  console.log('PASS client bundle isolation')
+} finally {
+  for (const child of children) await stopServer(child)
+  reviewer.closeAllConnections()
+  await new Promise((resolve) => reviewer.close(() => resolve()))
+  rmSync(tempDir, { recursive: true, force: true })
+}

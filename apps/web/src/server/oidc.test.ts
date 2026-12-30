@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { generateKeyPairSync, sign } from 'node:crypto'
+import { createHash, generateKeyPairSync, sign } from 'node:crypto'
 import {
   createServer,
   type IncomingMessage,
@@ -37,8 +37,14 @@ class MockOidcProvider {
   }
   private readonly codes = new Map<
     string,
-    { nonce: string | null; redirectUri: string; claims: MockClaims }
+    {
+      nonce: string | null
+      redirectUri: string
+      claims: MockClaims
+      codeChallenge: string
+    }
   >()
+  private nonceOverride: string | null | undefined = undefined
   baseUrl = ''
   lastAuthorizeParams = new URLSearchParams()
 
@@ -76,6 +82,10 @@ class MockOidcProvider {
 
   setClaims(claims: MockClaims): void {
     this.currentClaims = claims
+  }
+
+  overrideIdTokenNonce(nonce: string | null | undefined): void {
+    this.nonceOverride = nonce
   }
 
   private signJwt(claims: Record<string, unknown>): string {
@@ -142,11 +152,16 @@ class MockOidcProvider {
       ) {
         return this.sendJson(response, 400, { error: 'invalid_request' })
       }
+      const codeChallenge = params.get('code_challenge')
+      if (!codeChallenge || params.get('code_challenge_method') !== 'S256') {
+        return this.sendJson(response, 400, { error: 'pkce_required' })
+      }
       const code = `code-${Math.random().toString(36).slice(2)}`
       this.codes.set(code, {
         nonce: params.get('nonce'),
         redirectUri,
         claims: { ...this.currentClaims },
+        codeChallenge,
       })
       const location = new URL(redirectUri)
       location.searchParams.set('code', code)
@@ -169,8 +184,18 @@ class MockOidcProvider {
       if (!data) {
         return this.sendJson(response, 400, { error: 'invalid_grant' })
       }
+      const codeVerifier = body.get('code_verifier')
+      if (
+        !codeVerifier ||
+        createHash('sha256').update(codeVerifier).digest('base64url') !==
+          data.codeChallenge
+      ) {
+        return this.sendJson(response, 400, { error: 'invalid_grant' })
+      }
       this.codes.delete(code)
       const now = Math.floor(Date.now() / 1000)
+      const nonce =
+        this.nonceOverride === undefined ? data.nonce : this.nonceOverride
       const idToken = this.signJwt({
         iss: this.baseUrl,
         aud: CLIENT_ID,
@@ -178,7 +203,7 @@ class MockOidcProvider {
         email: data.claims.email,
         email_verified: data.claims.email_verified,
         name: data.claims.name,
-        ...(data.nonce ? { nonce: data.nonce } : {}),
+        ...(nonce ? { nonce } : {}),
         iat: now,
         exp: now + 300,
       })
@@ -338,7 +363,7 @@ describe('generic OIDC provider flow with mock IdP', () => {
       })
       assert.equal(callback.status, 302)
       const location = callback.headers.get('location') ?? ''
-      assert.match(location, /[?&]error=access_denied/)
+      assert.match(location, /[?&]error=allowlist_denied/)
       assert.doesNotMatch(extractCookieHeader(callback), /session_token=/)
       assert.equal(
         await webAuth.auth.api.getSession({
@@ -379,6 +404,32 @@ describe('generic OIDC provider flow with mock IdP', () => {
         .get() as { count: number }
       assert.equal(users.count, 0)
     } finally {
+      webAuth.close()
+    }
+  })
+
+  it('rejects an ID token whose nonce does not match the authorization request', async () => {
+    const webAuth = createWebAuth(oidcConfig())
+    try {
+      mock.overrideIdTokenNonce('wrong-nonce')
+      const { callback } = await signInWithMockOidc(webAuth, {
+        sub: 'oidc-subject-bad-nonce',
+        email: 'allowed@example.test',
+        email_verified: true,
+        name: 'Bad Nonce',
+      })
+      assert.equal(callback.status, 302)
+      const location = callback.headers.get('location') ?? ''
+      assert.match(location, /[?&]error=/)
+      assert.doesNotMatch(extractCookieHeader(callback), /session_token=/)
+      assert.equal(
+        await webAuth.auth.api.getSession({
+          headers: new Headers({ cookie: extractCookieHeader(callback) }),
+        }),
+        null,
+      )
+    } finally {
+      mock.overrideIdTokenNonce(undefined)
       webAuth.close()
     }
   })

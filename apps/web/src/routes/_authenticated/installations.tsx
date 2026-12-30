@@ -111,7 +111,10 @@ function InstallationsPage() {
       )}
 
       {mutation.isError ? (
-        <p className="rounded-lg bg-bad-soft px-3 py-2 text-sm text-bad">
+        <p
+          role="alert"
+          className="rounded-lg bg-bad-soft px-3 py-2 text-sm text-bad"
+        >
           {displayError(mutation.error, 'Could not update the installation.')}
         </p>
       ) : null}
@@ -169,6 +172,7 @@ function InstallationCard({
           type="button"
           className={installation.allowed ? 'btn' : 'btn btn-primary'}
           disabled={pending}
+          aria-busy={pending}
           onClick={onToggle}
         >
           {pending

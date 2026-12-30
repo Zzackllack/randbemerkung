@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict'
 import { AsyncLocalStorage } from 'node:async_hooks'
-import { createServer, type IncomingMessage, type Server } from 'node:http'
 import { join } from 'node:path'
 import { after, before, describe, it } from 'node:test'
 import { REVIEW_SETTINGS_DEFAULTS } from '@randbemerkung/core'
@@ -17,10 +16,16 @@ import {
   setInstallationAllowed,
   simulatePr,
 } from './functions'
-import { createLocalAdminForAuth } from './local-admin'
+import {
+  createLocalAdminForAuth,
+  provisionCredentialAccount,
+} from './local-admin'
 import {
   baseTestConfig,
+  clearAuthTestEnv,
   createTempDir,
+  restoreEnv,
+  snapshotEnv,
   TEST_BASE_URL,
   TEST_SECRET,
 } from './test-helpers'
@@ -29,14 +34,6 @@ const ADMIN_EMAIL = 'admin@example.test'
 const ADMIN_PASSWORD = 'admin-password-1234'
 const VIEWER_EMAIL = 'viewer@example.test'
 const VIEWER_PASSWORD = 'viewer-password-1234'
-const REVIEWER_TOKEN = 'reviewer-secret-token-123456'
-
-interface RecordedRequest {
-  method: string
-  url: string
-  headers: Headers
-  body: unknown
-}
 
 type StoredFn = {
   __executeServer?: (options: {
@@ -46,66 +43,7 @@ type StoredFn = {
 }
 
 const temp = createTempDir()
-const previousEnv = { ...process.env }
-let mockReviewer: Server
-let reviewerUrl = ''
-const recorded: RecordedRequest[] = []
-
-function json(response: import('node:http').ServerResponse, body: unknown) {
-  response.writeHead(200, { 'content-type': 'application/json' })
-  response.end(JSON.stringify(body))
-}
-
-async function readBody(request: IncomingMessage): Promise<unknown> {
-  const chunks: Buffer[] = []
-  for await (const chunk of request) {
-    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk))
-  }
-  const text = Buffer.concat(chunks).toString('utf8')
-  if (!text) return undefined
-  try {
-    return JSON.parse(text)
-  } catch {
-    return text
-  }
-}
-
-const now = new Date().toISOString()
-const sampleRun = {
-  id: 'run-1',
-  installationId: 1,
-  repoFullName: 'demo-org/sample',
-  prNumber: 42,
-  prTitle: 'Sample PR',
-  prAuthor: 'dev',
-  headSha: 'a'.repeat(40),
-  baseSha: 'b'.repeat(40),
-  trigger: 'manual',
-  status: 'queued',
-  verdict: null,
-  summary: null,
-  model: 'go-kimi-k3',
-  effectiveModel: null,
-  checkName: null,
-  checkRunId: null,
-  checkConclusion: null,
-  reviewId: null,
-  reviewUrl: null,
-  error: null,
-  createdAt: now,
-  startedAt: null,
-  finishedAt: null,
-} as const
-
-const sampleInstallation = {
-  id: 1,
-  accountLogin: 'demo-org',
-  accountType: 'Organization',
-  state: 'active',
-  allowed: true,
-  createdAt: now,
-  updatedAt: now,
-} as const
+const previousEnv = snapshotEnv()
 
 function getStorage<T>(key: symbol): AsyncLocalStorage<T> {
   const globalStore = globalThis as unknown as Record<
@@ -116,6 +54,13 @@ function getStorage<T>(key: symbol): AsyncLocalStorage<T> {
   return globalStore[key] as AsyncLocalStorage<T>
 }
 
+/**
+ * Start's Vite compiler transforms createServerFn handlers for HTTP. Under
+ * plain tsx this hook still executes the full middleware chain, which is what
+ * these tests assert. Built handler results, HTTP status codes, CSRF and actor
+ * headers are covered by scripts/smoke-built.mjs (pnpm test:built) and
+ * reviewer.server.test.ts.
+ */
 async function callServerFn(
   fn: unknown,
   options: { cookie?: string; data?: unknown } = {},
@@ -170,77 +115,9 @@ let viewerCookie = ''
 
 before(async () => {
   await import('@tanstack/react-start/server')
-  mockReviewer = createServer((request, response) => {
-    void (async () => {
-      const body = await readBody(request)
-      const url = request.url ?? '/'
-      recorded.push({
-        method: request.method ?? 'GET',
-        url,
-        headers: new Headers(
-          Object.entries(request.headers).flatMap(([key, value]) =>
-            value === undefined
-              ? []
-              : [[key, Array.isArray(value) ? value.join(', ') : value]],
-          ),
-        ),
-        body,
-      })
-      if (url.startsWith('/api/overview')) {
-        return json(response, {
-          counts: { total: 1, queued: 1, running: 0, completed: 0, failed: 0 },
-          installations: { total: 1, allowed: 1 },
-          recentRuns: [sampleRun],
-          runtime: {
-            mode: 'demo',
-            agentRunner: 'demo-agent',
-            githubAppConfigured: false,
-            webhookConfigured: false,
-          },
-          models: ['go-kimi-k3'],
-        })
-      }
-      if (url.startsWith('/api/runs?') || url === '/api/runs') {
-        return json(response, { runs: [sampleRun] })
-      }
-      if (url === '/api/runs/run-1/retry') {
-        return json(response, { run: sampleRun })
-      }
-      if (url === '/api/runs/run-1') {
-        return json(response, { ...sampleRun, findings: [] })
-      }
-      if (url === '/api/installations') {
-        return json(response, { installations: [sampleInstallation] })
-      }
-      if (url.startsWith('/api/installations/')) {
-        return json(response, { installation: sampleInstallation })
-      }
-      if (url === '/api/settings' && request.method === 'GET') {
-        return json(response, { settings: REVIEW_SETTINGS_DEFAULTS })
-      }
-      if (url === '/api/settings' && request.method === 'PUT') {
-        return json(response, { settings: body })
-      }
-      if (url === '/api/models') {
-        return json(response, {
-          models: [{ id: 'go-kimi-k3', label: 'go-kimi-k3' }],
-          source: 'fallback',
-        })
-      }
-      if (url === '/api/demo/simulate') {
-        return json(response, { status: 'queued', runId: 'run-1' })
-      }
-      response.writeHead(404, { 'content-type': 'application/json' })
-      response.end(JSON.stringify({ error: 'not found' }))
-    })()
-  })
-  await new Promise<void>((resolve) =>
-    mockReviewer.listen(0, '127.0.0.1', () => resolve()),
-  )
-  const address = mockReviewer.address()
-  assert.ok(address && typeof address !== 'string')
-  reviewerUrl = `http://127.0.0.1:${address.port}`
-
+  clearAuthTestEnv(['AUTH_', 'BETTER_AUTH_', 'REVIEWER_'])
+  delete process.env.DASHBOARD_API_TOKEN
+  delete process.env.NODE_ENV
   process.env.BETTER_AUTH_SECRET = TEST_SECRET
   process.env.BETTER_AUTH_URL = TEST_BASE_URL
   process.env.AUTH_DATABASE_PATH = join(temp.dir, 'auth.db')
@@ -248,17 +125,8 @@ before(async () => {
   process.env.AUTH_LOCAL_ADMIN_ENABLED = 'true'
   process.env.AUTH_ADMIN_EMAILS = ADMIN_EMAIL
   process.env.AUTH_ALLOWED_EMAILS = VIEWER_EMAIL
-  process.env.AUTH_ALLOWED_DOMAINS = ''
-  process.env.AUTH_ALLOWED_GITHUB_LOGINS = ''
-  process.env.AUTH_OIDC_ISSUER = ''
-  process.env.AUTH_OIDC_DISCOVERY_URL = ''
-  process.env.AUTH_OIDC_CLIENT_ID = ''
-  process.env.AUTH_OIDC_CLIENT_SECRET = ''
-  process.env.AUTH_GITHUB_CLIENT_ID = ''
-  process.env.AUTH_GITHUB_CLIENT_SECRET = ''
-  process.env.REVIEWER_API_URL = reviewerUrl
-  process.env.REVIEWER_API_TOKEN = REVIEWER_TOKEN
-  delete process.env.NODE_ENV
+  process.env.REVIEWER_API_URL = 'http://127.0.0.1:1'
+  process.env.REVIEWER_API_TOKEN = 'unused-in-unit-test'
   closeWebAuthForTests()
 
   const webAuth = getWebAuth()
@@ -266,27 +134,20 @@ before(async () => {
     email: ADMIN_EMAIL,
     password: ADMIN_PASSWORD,
   })
-  await webAuth.auth.api.createUser({
-    body: {
-      email: VIEWER_EMAIL,
-      password: VIEWER_PASSWORD,
-      name: 'Viewer',
-      data: { emailVerified: true },
-    },
+  await provisionCredentialAccount(webAuth, {
+    email: VIEWER_EMAIL,
+    password: VIEWER_PASSWORD,
+    name: 'Viewer',
+    emailVerified: true,
   })
   adminCookie = await signIn(ADMIN_EMAIL, ADMIN_PASSWORD)
   viewerCookie = await signIn(VIEWER_EMAIL, VIEWER_PASSWORD)
 })
 
-after(async () => {
+after(() => {
   closeWebAuthForTests()
-  mockReviewer.closeAllConnections()
-  await new Promise<void>((resolve) => mockReviewer.close(() => resolve()))
   temp.cleanup()
-  for (const key of Object.keys(process.env)) {
-    if (!(key in previousEnv)) delete process.env[key]
-  }
-  Object.assign(process.env, previousEnv)
+  restoreEnv(previousEnv)
 })
 
 describe('protected Start server functions', () => {
@@ -323,12 +184,8 @@ describe('protected Start server functions', () => {
   })
 
   it('lets a viewer read but rejects mutations with 403', async () => {
-    recorded.length = 0
-    const overview = await callServerFn(getOverview, { cookie: viewerCookie })
-    assert.ok(!overview.error)
-    assert.ok('result' in overview)
-
     const reads: Array<[string, unknown, unknown]> = [
+      ['getOverview', getOverview, undefined],
       ['listRuns', listRuns, undefined],
       ['getRun', getRun, { id: 'run-1' }],
       ['listInstallations', listInstallations, undefined],
@@ -338,6 +195,7 @@ describe('protected Start server functions', () => {
     for (const [name, fn, data] of reads) {
       const outcome = await callServerFn(fn, { cookie: viewerCookie, data })
       assert.ok(!outcome.error, `${name} failed for viewer`)
+      assert.ok('result' in outcome, `${name} did not run`)
     }
 
     const mutations: Array<[string, unknown, unknown]> = [
@@ -350,7 +208,6 @@ describe('protected Start server functions', () => {
       ['saveSettings', saveSettings, REVIEW_SETTINGS_DEFAULTS],
       ['simulatePr', simulatePr, undefined],
     ]
-    const beforeMutations = recorded.length
     for (const [name, fn, data] of mutations) {
       const outcome = await callServerFn(fn, { cookie: viewerCookie, data })
       assert.ok(
@@ -363,37 +220,24 @@ describe('protected Start server functions', () => {
         'Admin role required',
       )
     }
-    assert.equal(recorded.length, beforeMutations)
   })
 
   it('lets an admin mutate settings, installations, retries and demo simulation', async () => {
-    recorded.length = 0
-    const retry = await callServerFn(retryRun, {
-      cookie: adminCookie,
-      data: { id: 'run-1' },
-    })
-    assert.ok(!retry.error)
-    assert.ok('result' in retry)
-
-    const installation = await callServerFn(setInstallationAllowed, {
-      cookie: adminCookie,
-      data: { id: 1, allowed: true },
-    })
-    assert.ok(!installation.error)
-    assert.ok('result' in installation)
-
-    const settings = await callServerFn(saveSettings, {
-      cookie: adminCookie,
-      data: { ...REVIEW_SETTINGS_DEFAULTS, checkName: 'Custom check' },
-    })
-    assert.ok(!settings.error)
-    assert.ok('result' in settings)
-
-    const simulated = await callServerFn(simulatePr, {
-      cookie: adminCookie,
-    })
-    assert.ok(!simulated.error)
-    assert.ok('result' in simulated)
+    const mutations: Array<[string, unknown, unknown]> = [
+      ['retryRun', retryRun, { id: 'run-1' }],
+      [
+        'setInstallationAllowed',
+        setInstallationAllowed,
+        { id: 1, allowed: true },
+      ],
+      ['saveSettings', saveSettings, REVIEW_SETTINGS_DEFAULTS],
+      ['simulatePr', simulatePr, undefined],
+    ]
+    for (const [name, fn, data] of mutations) {
+      const outcome = await callServerFn(fn, { cookie: adminCookie, data })
+      assert.ok(!outcome.error, `${name} failed for admin`)
+      assert.ok('result' in outcome, `${name} did not run`)
+    }
   })
 
   it('rejects an invalid session cookie with 401', async () => {

@@ -266,6 +266,7 @@ function SettingsPage() {
                 type="button"
                 className="btn"
                 disabled={mutation.isPending}
+                aria-busy={mutation.isPending}
                 onClick={() => {
                   form.reset()
                   setMessage(null)
@@ -277,7 +278,7 @@ function SettingsPage() {
           ) : null}
           {message ? (
             <p
-              role="status"
+              role={message.kind === 'ok' ? 'status' : 'alert'}
               className={
                 message.kind === 'ok'
                   ? 'inline-flex items-center gap-1.5 text-sm text-good'

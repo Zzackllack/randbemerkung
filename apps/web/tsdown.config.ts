@@ -1,7 +1,8 @@
 import { defineConfig } from 'tsdown'
 
-// Standalone CLI bundle for the production web image. Everything except the
-// native better-sqlite3 binding is bundled so the runtime only needs .output.
+// Build the local CLI entrypoint as one module. Runtime dependencies stay
+// external and resolve from the production node_modules tree copied into the
+// runtime image by the web Dockerfile (only better-sqlite3 is native).
 export default defineConfig({
   entry: ['src/cli/create-admin.ts'],
   platform: 'node',

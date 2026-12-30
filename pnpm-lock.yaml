@@ -319,6 +319,9 @@ importers:
       nitro:
         specifier: 3.0.26122300
         version: 3.0.26122300
+      seroval:
+        specifier: ^1.9.10
+        version: 1.9.10
       tailwindcss:
         specifier: ^4.3.5
         version: 4.3.5

@@ -1,14 +1,33 @@
-import { QueryClient } from '@tanstack/react-query'
+import { MutationCache, QueryCache, QueryClient } from '@tanstack/react-query'
 import { createRouter } from '@tanstack/react-router'
 import { setupRouterSsrQueryIntegration } from '@tanstack/react-router-ssr-query'
+import { redirectToLoginOnAuthError } from './lib/auth-error'
 import { routeTree } from './routeTree.gen'
 
 export function getRouter() {
   const queryClient = new QueryClient({
+    queryCache: new QueryCache({
+      onError: (error) => {
+        redirectToLoginOnAuthError(error, { handleForbidden: true })
+      },
+    }),
+    mutationCache: new MutationCache({
+      onError: (error) => {
+        redirectToLoginOnAuthError(error)
+      },
+    }),
     defaultOptions: {
       queries: {
         staleTime: 10_000,
-        retry: 1,
+        retry: (failureCount, error) => {
+          if (
+            error instanceof Response &&
+            (error.status === 401 || error.status === 403)
+          ) {
+            return false
+          }
+          return failureCount < 1
+        },
         refetchOnWindowFocus: false,
       },
     },

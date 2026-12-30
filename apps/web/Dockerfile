@@ -29,7 +29,10 @@ ENV NODE_ENV=production \
 RUN mkdir -p /data \
  && chown -R node:node /data /app
 
-COPY --from=build --chown=node:node /prod/web /app
+# Production dependencies (including better-sqlite3) keep the bundled
+# create-admin.mjs working; source/config files from the deploy tree are skipped.
+COPY --from=build --chown=node:node /prod/web/node_modules /app/node_modules
+COPY --from=build --chown=node:node /prod/web/package.json /app/package.json
 COPY --from=build --chown=node:node /app/apps/web/.output /app/.output
 COPY --from=build --chown=node:node /app/apps/web/dist/cli/create-admin.mjs /app/create-admin.mjs
 COPY --from=build --chown=node:node /app/apps/web/drizzle /app/migrations

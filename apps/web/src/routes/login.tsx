@@ -1,11 +1,13 @@
 import { createFileRoute, redirect } from '@tanstack/react-router'
 import { GitBranch, KeyRound, LogIn, ShieldCheck } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { z } from 'zod'
 import { authClient } from '@/lib/auth-client'
 import { displayError } from '@/lib/errors'
+import { sanitizeRedirectPath } from '@/lib/redirect'
 import { getLoginConfiguration } from '@/server/auth-functions'
-import { sanitizeRedirectPath } from '@/server/authz'
+
+const REDIRECT_STORAGE_KEY = 'randbemerkung.loginRedirect'
 
 const loginSearchSchema = z.object({
   redirect: z.string().max(2048).optional().catch(undefined),
@@ -34,17 +36,23 @@ function authErrorMessage(
   description: string | undefined,
 ): string | null {
   if (!error) return null
+  if (error === 'allowlist_denied') {
+    return 'This account is not allowed to use this dashboard. Ask an administrator to add it to the allowlist.'
+  }
   if (error === 'email_not_verified') {
     return 'Your identity provider has not verified that email address. Verify it with the provider and try again.'
   }
   if (error === 'access_denied') {
-    return 'This account is not allowed to use this dashboard. Ask an administrator to add it to the allowlist.'
+    return 'Sign-in was cancelled or denied by your identity provider.'
   }
   if (error === 'email_not_found') {
     return 'The identity provider did not return an email address. Grant the email scope and try again.'
   }
   if (error === 'unable_to_link_account' || error === 'account_not_linked') {
     return 'An account with this email already exists, but sign-in could not be linked safely. Verify your email or contact an administrator.'
+  }
+  if (/state/i.test(error)) {
+    return 'Your sign-in session expired. Try again.'
   }
   if (description) return description
   return `Sign-in failed (${error}).`
@@ -58,10 +66,19 @@ function LoginPage() {
 
   const [busy, setBusy] = useState<string | null>(null)
   const [message, setMessage] = useState<string | null>(() =>
-    authErrorMessage(search.error, search.error_description),
+    authState.status === 'denied'
+      ? null
+      : authErrorMessage(search.error, search.error_description),
   )
+  const [effectiveRedirect, setEffectiveRedirect] = useState(redirectPath)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+
+  useEffect(() => {
+    if (search.redirect || typeof window === 'undefined') return
+    const stored = window.sessionStorage.getItem(REDIRECT_STORAGE_KEY)
+    if (stored) setEffectiveRedirect(sanitizeRedirectPath(stored))
+  }, [search.redirect])
 
   const noMethods =
     loginOptions.oidc.length === 0 &&
@@ -69,13 +86,17 @@ function LoginPage() {
     !loginOptions.localAdminEnabled
 
   async function signInSocial(providerId: string, label: string) {
+    if (busy) return
     setBusy(providerId)
     setMessage(null)
     try {
+      if (typeof window !== 'undefined') {
+        window.sessionStorage.setItem(REDIRECT_STORAGE_KEY, effectiveRedirect)
+      }
       const result = await authClient.signIn.social({
         provider: providerId,
-        callbackURL: redirectPath,
-        errorCallbackURL: `/login?redirect=${encodeURIComponent(redirectPath)}`,
+        callbackURL: effectiveRedirect,
+        errorCallbackURL: `/login?redirect=${encodeURIComponent(effectiveRedirect)}`,
       })
       if (result?.error) {
         setMessage(result.error.message ?? `Could not start ${label} sign-in.`)
@@ -89,13 +110,14 @@ function LoginPage() {
 
   async function signInLocal(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (busy) return
     setBusy('local')
     setMessage(null)
     try {
       const result = await authClient.signIn.email({
         email,
         password,
-        callbackURL: redirectPath,
+        callbackURL: effectiveRedirect,
       })
       if (result?.error) {
         setMessage(
@@ -104,6 +126,10 @@ function LoginPage() {
             : result.error.message || 'Invalid email or password.',
         )
         setBusy(null)
+        return
+      }
+      if (typeof window !== 'undefined') {
+        window.sessionStorage.removeItem(REDIRECT_STORAGE_KEY)
       }
     } catch (error) {
       setMessage(displayError(error, 'Could not sign in.'))
@@ -112,11 +138,23 @@ function LoginPage() {
   }
 
   async function signOutDenied() {
+    if (busy) return
     setBusy('signout')
+    setMessage(null)
     try {
-      await authClient.signOut()
-    } finally {
-      window.location.assign('/login')
+      const result = await authClient.signOut()
+      if (result?.error) {
+        setMessage(result.error.message ?? 'Could not sign out.')
+        setBusy(null)
+        return
+      }
+      if (typeof window !== 'undefined') {
+        window.sessionStorage.removeItem(REDIRECT_STORAGE_KEY)
+        window.location.assign('/login')
+      }
+    } catch (error) {
+      setMessage(displayError(error, 'Could not sign out.'))
+      setBusy(null)
     }
   }
 
@@ -137,7 +175,7 @@ function LoginPage() {
           </div>
         </div>
 
-        <section className="card p-6 sm:p-7">
+        <section className="card p-6 sm:p-7" aria-busy={busy !== null}>
           <p className="eyebrow">Restricted access</p>
           <h1 className="mt-1 font-display text-3xl text-ink">Sign in</h1>
           <p className="mt-2 text-sm leading-relaxed text-muted">
@@ -146,7 +184,10 @@ function LoginPage() {
           </p>
 
           {authState.status === 'denied' ? (
-            <div className="mt-5 rounded-lg bg-bad-soft px-3 py-3 text-sm text-bad">
+            <div
+              role="alert"
+              className="mt-5 rounded-lg bg-bad-soft px-3 py-3 text-sm text-bad"
+            >
               <p>
                 {authState.email} is signed in but{' '}
                 {authState.reason === 'email_unverified'
@@ -157,9 +198,10 @@ function LoginPage() {
                 type="button"
                 className="btn btn-sm mt-3"
                 disabled={busy !== null}
+                aria-busy={busy === 'signout'}
                 onClick={() => void signOutDenied()}
               >
-                Sign out
+                {busy === 'signout' ? 'Signing out…' : 'Sign out'}
               </button>
             </div>
           ) : null}
@@ -174,7 +216,10 @@ function LoginPage() {
           ) : null}
 
           {noMethods ? (
-            <div className="mt-5 rounded-lg bg-warn-soft px-3 py-3 text-sm text-warn">
+            <div
+              role="alert"
+              className="mt-5 rounded-lg bg-warn-soft px-3 py-3 text-sm text-warn"
+            >
               No sign-in method is configured. Set up OIDC, GitHub OAuth, or
               enable the local admin fallback and create an admin account.
             </div>
@@ -186,6 +231,7 @@ function LoginPage() {
                   type="button"
                   className="btn btn-primary w-full"
                   disabled={busy !== null}
+                  aria-busy={busy === provider.providerId}
                   onClick={() =>
                     void signInSocial(provider.providerId, provider.displayName)
                   }
@@ -202,6 +248,7 @@ function LoginPage() {
                   type="button"
                   className="btn w-full"
                   disabled={busy !== null}
+                  aria-busy={busy === 'github'}
                   onClick={() => void signInSocial('github', 'GitHub')}
                 >
                   <GitBranch aria-hidden="true" className="size-4" />
@@ -218,7 +265,11 @@ function LoginPage() {
                       <span className="h-px flex-1 bg-line" />
                     </div>
                   ) : null}
-                  <form className="space-y-3" onSubmit={signInLocal}>
+                  <form
+                    className="space-y-3"
+                    aria-busy={busy === 'local'}
+                    onSubmit={signInLocal}
+                  >
                     <div>
                       <label htmlFor="login-email" className="label">
                         Admin email
@@ -228,6 +279,7 @@ function LoginPage() {
                         type="email"
                         autoComplete="username"
                         required
+                        disabled={busy !== null}
                         className="input mt-1.5"
                         value={email}
                         onChange={(event) => setEmail(event.target.value)}
@@ -242,6 +294,7 @@ function LoginPage() {
                         type="password"
                         autoComplete="current-password"
                         required
+                        disabled={busy !== null}
                         className="input mt-1.5"
                         value={password}
                         onChange={(event) => setPassword(event.target.value)}
@@ -255,6 +308,7 @@ function LoginPage() {
                           : 'btn btn-primary w-full'
                       }
                       disabled={busy !== null}
+                      aria-busy={busy === 'local'}
                     >
                       {loginOptions.oidc.length > 0 || loginOptions.github ? (
                         <KeyRound aria-hidden="true" className="size-4" />

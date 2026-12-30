@@ -55,11 +55,12 @@ export function createApp(deps: AppDependencies): Hono<AuditActorEnv> {
   )
 
   app.use('/api/*', async (c, next) => {
-    if (config.dashboardApiToken) {
-      const provided = readBearer(c.req.header('authorization'))
-      if (!safeEqual(provided, config.dashboardApiToken)) {
-        return c.json({ error: 'Unauthorized' }, 401)
-      }
+    if (!config.dashboardApiToken) {
+      return c.json({ error: 'Dashboard API token is not configured' }, 503)
+    }
+    const provided = readBearer(c.req.header('authorization'))
+    if (!safeEqual(provided, config.dashboardApiToken)) {
+      return c.json({ error: 'Unauthorized' }, 401)
     }
     // Actor headers are BFF metadata only, never an authorization signal.
     // Anyone holding the dashboard bearer token can set them.

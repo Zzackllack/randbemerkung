@@ -9,8 +9,10 @@
     "start": "node --env-file-if-exists=../../.env .output/server/index.mjs",
     "typecheck": "tsc --noEmit",
     "test": "node --import tsx --test \"src/**/*.test.ts\"",
+    "test:built": "node scripts/smoke-built.mjs",
     "auth:create-admin": "node --env-file-if-exists=../../.env --import tsx src/cli/create-admin.ts",
-    "auth:db:generate": "drizzle-kit generate --config drizzle.config.ts"
+    "auth:db:generate": "drizzle-kit generate --config drizzle.config.ts",
+    "smoke:docker": "node scripts/smoke-docker.mjs"
   },
   "dependencies": {
     "@randbemerkung/core": "workspace:*",
@@ -40,6 +42,7 @@
     "@vitejs/plugin-react": "^6.4.0",
     "drizzle-kit": "^0.31.11",
     "nitro": "3.0.26122300",
+    "seroval": "^1.9.10",
     "tailwindcss": "^4.3.5",
     "tsdown": "^0.23.13",
     "tsx": "^4.23.16",

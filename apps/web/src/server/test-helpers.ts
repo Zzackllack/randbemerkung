@@ -28,6 +28,27 @@ export function baseTestConfig(
   }
 }
 
+export function snapshotEnv(
+  env: NodeJS.ProcessEnv = process.env,
+): NodeJS.ProcessEnv {
+  return { ...env }
+}
+
+export function restoreEnv(snapshot: NodeJS.ProcessEnv): void {
+  for (const key of Object.keys(process.env)) {
+    if (!(key in snapshot)) delete process.env[key]
+  }
+  Object.assign(process.env, snapshot)
+}
+
+export function clearAuthTestEnv(prefixes: string[]): void {
+  for (const key of Object.keys(process.env)) {
+    if (prefixes.some((prefix) => key.startsWith(prefix))) {
+      delete process.env[key]
+    }
+  }
+}
+
 export function createTempDir(): { dir: string; cleanup(): void } {
   const dir = mkdtempSync(join(tmpdir(), 'randbemerkung-web-auth-'))
   return {

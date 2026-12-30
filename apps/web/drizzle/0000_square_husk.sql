@@ -24,7 +24,6 @@ CREATE TABLE `session` (
 	`expires_at` integer NOT NULL,
 	`ip_address` text,
 	`user_agent` text,
-	`impersonated_by` text,
 	`created_at` integer NOT NULL,
 	`updated_at` integer NOT NULL,
 	FOREIGN KEY (`user_id`) REFERENCES `user`(`id`) ON UPDATE no action ON DELETE cascade
@@ -38,10 +37,6 @@ CREATE TABLE `user` (
 	`email` text NOT NULL,
 	`email_verified` integer DEFAULT false NOT NULL,
 	`image` text,
-	`role` text DEFAULT 'viewer' NOT NULL,
-	`banned` integer DEFAULT false NOT NULL,
-	`ban_reason` text,
-	`ban_expires` integer,
 	`github_login` text,
 	`created_at` integer NOT NULL,
 	`updated_at` integer NOT NULL

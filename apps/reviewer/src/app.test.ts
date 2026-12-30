@@ -42,7 +42,11 @@ const actorHeaders = {
   [AUDIT_ACTOR_ROLE_HEADER]: actor.role,
 }
 
-function createTestApp(t: TestContext) {
+function createTestApp(
+  t: TestContext,
+  configOverrides: Partial<DemoConfig> = {},
+) {
+  const testConfig: DemoConfig = { ...config, ...configOverrides }
   const opened = openDatabase(':memory:')
   t.after(() => opened.close())
   const store = createReviewStore(
@@ -73,14 +77,14 @@ function createTestApp(t: TestContext) {
     github: {} as GitHubGateway,
     runner: { name: 'fake-agent' } as AgentRunner,
     modelCatalog,
-    config,
+    config: testConfig,
     logger,
     now: () => new Date('2026-01-01T00:00:00.000Z'),
     newId: () => `run-${++idCounter}`,
   })
   const enqueued: string[] = []
   const app = createApp({
-    config,
+    config: testConfig,
     service,
     queue: {
       enqueue: (id: string) => enqueued.push(id),
@@ -236,5 +240,20 @@ describe('dashboard API audit actor headers', () => {
     const entry = logs.find((log) => log.event === 'settings_updated')
     assert.ok(entry)
     assert.equal('actor' in (entry.fields ?? {}), false)
+  })
+
+  it('fails closed on /api/* when no dashboard token is configured', async (t) => {
+    const { app } = createTestApp(t, { dashboardApiToken: undefined })
+    for (const request of [
+      app.request('/api/overview'),
+      app.request('/api/settings', {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(REVIEW_SETTINGS_DEFAULTS),
+      }),
+    ]) {
+      const response = await request
+      assert.equal(response.status, 503)
+    }
   })
 })

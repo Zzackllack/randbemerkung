@@ -9,6 +9,7 @@ export interface AuthMiddlewareDeps {
     headers: Headers,
     requiredRole: AuthRole,
   ) => Promise<AuthorizationResult>
+  setNoStoreHeader?: () => void | Promise<void>
 }
 
 export function createRequireRoleMiddleware(
@@ -16,6 +17,15 @@ export function createRequireRoleMiddleware(
   deps: AuthMiddlewareDeps = {},
 ) {
   return createMiddleware({ type: 'function' }).server(async ({ next }) => {
+    const setNoStoreHeader =
+      deps.setNoStoreHeader ??
+      (async () => {
+        const { setResponseHeader } = await import(
+          '@tanstack/react-start/server'
+        )
+        setResponseHeader('Cache-Control', 'private, no-store')
+      })
+    await setNoStoreHeader()
     const headers = deps.getHeaders
       ? deps.getHeaders()
       : (await import('@tanstack/react-start/server')).getRequest().headers

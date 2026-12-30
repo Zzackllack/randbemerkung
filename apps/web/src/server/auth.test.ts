@@ -3,8 +3,18 @@ import { join } from 'node:path'
 import { after, before, describe, it } from 'node:test'
 import { closeWebAuthForTests, createWebAuth, getWebAuth } from './auth'
 import { authorizeRequest, resolveAuthState } from './auth-session'
-import { createLocalAdminForAuth } from './local-admin'
-import { baseTestConfig, createTempDir, TEST_BASE_URL } from './test-helpers'
+import {
+  createLocalAdminForAuth,
+  provisionCredentialAccount,
+} from './local-admin'
+import {
+  baseTestConfig,
+  clearAuthTestEnv,
+  createTempDir,
+  restoreEnv,
+  snapshotEnv,
+  TEST_BASE_URL,
+} from './test-helpers'
 
 const ADMIN_EMAIL = 'admin@example.test'
 const ADMIN_PASSWORD = 'admin-password-1234'
@@ -44,16 +54,12 @@ async function createCredentialUser(
   webAuth: ReturnType<typeof createWebAuth>,
   email: string,
   password: string,
-  role: 'admin' | 'viewer',
 ) {
-  return webAuth.auth.api.createUser({
-    body: {
-      email,
-      password,
-      name: email.split('@')[0] ?? email,
-      ...(role === 'admin' ? { role } : {}),
-      data: { emailVerified: true },
-    },
+  return provisionCredentialAccount(webAuth, {
+    email,
+    password,
+    name: email.split('@')[0] ?? email,
+    emailVerified: true,
   })
 }
 
@@ -321,7 +327,7 @@ describe('web auth database and local admin', () => {
       const first = createWebAuth(initialConfig)
       let cookie = ''
       try {
-        await createCredentialUser(first, email, password, 'viewer')
+        await createCredentialUser(first, email, password)
         first.sqlite
           .prepare('update user set github_login = ? where email = ?')
           .run('Allowed-Dev', email)
@@ -390,6 +396,136 @@ describe('web auth database and local admin', () => {
     }
   })
 
+  it('does not mount Better Auth admin endpoints or allow nested field injection', async () => {
+    const temp = createTempDir()
+    const databasePath = join(temp.dir, 'auth.db')
+    try {
+      const first = createWebAuth(
+        baseTestConfig({
+          databasePath,
+          adminEmails: [ADMIN_EMAIL],
+          allowedEmails: [],
+        }),
+      )
+      let cookie = ''
+      try {
+        await createLocalAdminForAuth(first, {
+          email: ADMIN_EMAIL,
+          password: ADMIN_PASSWORD,
+        })
+        const signIn = await signInWithPassword(
+          first,
+          ADMIN_EMAIL,
+          ADMIN_PASSWORD,
+        )
+        assert.equal(signIn.status, 200)
+        cookie = getCookieHeader(signIn)
+
+        const nestedUpdate = await first.auth.handler(
+          new Request(`${TEST_BASE_URL}/api/auth/update-user`, {
+            method: 'POST',
+            headers: {
+              'content-type': 'application/json',
+              cookie,
+              origin: TEST_BASE_URL,
+            },
+            body: JSON.stringify({
+              data: { githubLogin: 'injected', emailVerified: false },
+            }),
+          }),
+        )
+        assert.equal(nestedUpdate.status, 400)
+        const row = first.sqlite
+          .prepare(
+            'select github_login, email_verified from user where email = ?',
+          )
+          .get(ADMIN_EMAIL) as {
+          github_login: string | null
+          email_verified: number
+        }
+        assert.equal(row.github_login, null)
+        assert.equal(row.email_verified, 1)
+
+        const created = await first.auth.handler(
+          new Request(`${TEST_BASE_URL}/api/auth/admin/create-user`, {
+            method: 'POST',
+            headers: {
+              'content-type': 'application/json',
+              cookie,
+              origin: TEST_BASE_URL,
+            },
+            body: JSON.stringify({
+              email: 'escalated@example.test',
+              password: 'escalated-password-1234',
+              name: 'Escalated',
+              role: 'admin',
+              data: { emailVerified: true },
+            }),
+          }),
+        )
+        assert.ok([401, 403, 404].includes(created.status))
+        const list = await first.auth.handler(
+          new Request(`${TEST_BASE_URL}/api/auth/admin/list-users`, {
+            headers: { cookie },
+          }),
+        )
+        assert.ok([401, 403, 404].includes(list.status))
+        const escalated = first.sqlite
+          .prepare('select count(*) as count from user where email = ?')
+          .get('escalated@example.test') as { count: number }
+        assert.equal(escalated.count, 0)
+      } finally {
+        first.close()
+      }
+
+      const viewerOnly = createWebAuth(
+        baseTestConfig({
+          databasePath,
+          adminEmails: [],
+          allowedEmails: [ADMIN_EMAIL],
+        }),
+      )
+      try {
+        const list = await viewerOnly.auth.handler(
+          new Request(`${TEST_BASE_URL}/api/auth/admin/list-users`, {
+            headers: { cookie },
+          }),
+        )
+        assert.ok([401, 403, 404].includes(list.status))
+      } finally {
+        viewerOnly.close()
+      }
+    } finally {
+      temp.cleanup()
+    }
+  })
+
+  it('does not enable the shared-bucket Better Auth rate limiter in production', async () => {
+    const webAuth = createWebAuth(
+      baseTestConfig({
+        production: true,
+        baseURL: 'https://app.example.test',
+      }),
+    )
+    try {
+      await createLocalAdminForAuth(webAuth, {
+        email: ADMIN_EMAIL,
+        password: ADMIN_PASSWORD,
+      })
+      for (let attempt = 0; attempt < 5; attempt++) {
+        const response = await signInWithPassword(
+          webAuth,
+          ADMIN_EMAIL,
+          'wrong-password-0000',
+        )
+        assert.notEqual(response.status, 429)
+        assert.equal(response.status, 401)
+      }
+    } finally {
+      webAuth.close()
+    }
+  })
+
   it('honours extra trusted origins', async () => {
     const webAuth = createWebAuth(
       baseTestConfig({
@@ -432,12 +568,7 @@ describe('allowlist and role rechecks', () => {
           email: ADMIN_EMAIL,
           password: ADMIN_PASSWORD,
         })
-        await createCredentialUser(
-          first,
-          VIEWER_EMAIL,
-          VIEWER_PASSWORD,
-          'viewer',
-        )
+        await createCredentialUser(first, VIEWER_EMAIL, VIEWER_PASSWORD)
 
         const adminSignIn = await signInWithPassword(
           first,
@@ -526,33 +657,24 @@ describe('allowlist and role rechecks', () => {
 
 describe('auth handler route', () => {
   const temp = createTempDir()
-  const previousEnv = { ...process.env }
+  const previousEnv = snapshotEnv()
 
   before(() => {
+    clearAuthTestEnv(['AUTH_', 'BETTER_AUTH_', 'REVIEWER_'])
+    delete process.env.DASHBOARD_API_TOKEN
+    delete process.env.NODE_ENV
     process.env.BETTER_AUTH_SECRET =
-      previousEnv.BETTER_AUTH_SECRET ??
       'route-test-secret-0123456789abcdef0123456789'
     process.env.BETTER_AUTH_URL = TEST_BASE_URL
     process.env.AUTH_DATABASE_PATH = join(temp.dir, 'auth.db')
     process.env.AUTH_MIGRATIONS_DIR = baseTestConfig().migrationsDir ?? ''
     process.env.AUTH_LOCAL_ADMIN_ENABLED = 'true'
     process.env.AUTH_ADMIN_EMAILS = ADMIN_EMAIL
-    process.env.AUTH_ALLOWED_EMAILS = ''
-    process.env.AUTH_OIDC_ISSUER = ''
-    process.env.AUTH_OIDC_DISCOVERY_URL = ''
-    process.env.AUTH_OIDC_CLIENT_ID = ''
-    process.env.AUTH_OIDC_CLIENT_SECRET = ''
-    process.env.AUTH_GITHUB_CLIENT_ID = ''
-    process.env.AUTH_GITHUB_CLIENT_SECRET = ''
-    delete process.env.NODE_ENV
   })
 
   after(() => {
     closeWebAuthForTests()
-    for (const key of Object.keys(process.env)) {
-      if (!(key in previousEnv)) delete process.env[key]
-    }
-    Object.assign(process.env, previousEnv)
+    restoreEnv(previousEnv)
     temp.cleanup()
   })
 

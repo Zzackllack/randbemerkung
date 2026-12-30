@@ -195,6 +195,97 @@ describe('loadAuthConfig', () => {
     assert.deepEqual(config.adminEmails, ['admin@example.test'])
   })
 
+  it('requires local admin to have at least one admin email', () => {
+    assert.throws(
+      () =>
+        loadAuthConfig({
+          ...devEnv,
+          AUTH_ADMIN_EMAILS: '',
+          AUTH_ALLOWED_EMAILS: 'viewer@example.test',
+        }),
+      /AUTH_LOCAL_ADMIN_ENABLED requires at least one entry in AUTH_ADMIN_EMAILS/,
+    )
+  })
+
+  it('requires a configured auth method to be able to match an access rule', () => {
+    assert.throws(
+      () =>
+        loadAuthConfig({
+          ...productionEnv,
+          AUTH_ADMIN_EMAILS: '',
+          AUTH_ALLOWED_EMAILS: '',
+          AUTH_ALLOWED_DOMAINS: '',
+          AUTH_ALLOWED_GITHUB_LOGINS: 'oidc-cannot-match-this',
+        }),
+      /Configured auth methods cannot authenticate any allowlisted user/,
+    )
+    const githubOnly = loadAuthConfig({
+      ...productionEnv,
+      AUTH_OIDC_ISSUER: '',
+      AUTH_OIDC_CLIENT_ID: '',
+      AUTH_OIDC_CLIENT_SECRET: '',
+      AUTH_GITHUB_CLIENT_ID: 'gh-client',
+      AUTH_GITHUB_CLIENT_SECRET: 'gh-secret',
+      AUTH_ADMIN_EMAILS: '',
+      AUTH_ALLOWED_GITHUB_LOGINS: 'allowed-dev',
+    })
+    assert.equal(githubOnly.github?.clientId, 'gh-client')
+    const oidcDomain = loadAuthConfig({
+      ...productionEnv,
+      AUTH_ADMIN_EMAILS: '',
+      AUTH_ALLOWED_DOMAINS: 'example.test',
+    })
+    assert.equal(oidcDomain.oidcProviders.length, 1)
+  })
+
+  it('requires https URLs and a persistent database in production', () => {
+    assert.throws(
+      () =>
+        loadAuthConfig({
+          ...productionEnv,
+          BETTER_AUTH_URL: 'http://review.example.test',
+        }),
+      /BETTER_AUTH_URL must use https/,
+    )
+    assert.throws(
+      () =>
+        loadAuthConfig({
+          ...productionEnv,
+          AUTH_OIDC_ISSUER: 'http://idp.example.test',
+        }),
+      /OIDC discovery URL must use https/,
+    )
+    assert.throws(
+      () =>
+        loadAuthConfig({
+          ...productionEnv,
+          AUTH_TRUSTED_ORIGINS: 'http://admin.example.test',
+        }),
+      /AUTH_TRUSTED_ORIGINS entries must use https/,
+    )
+    assert.throws(
+      () =>
+        loadAuthConfig({
+          ...productionEnv,
+          AUTH_DATABASE_PATH: ':memory:',
+        }),
+      /cannot be :memory:/,
+    )
+  })
+
+  it('rejects reserved OIDC provider IDs', () => {
+    for (const id of ['github', 'credential']) {
+      assert.throws(
+        () =>
+          loadAuthConfig({
+            ...productionEnv,
+            AUTH_OIDC_ID: id,
+          }),
+        /AUTH_OIDC_ID must not use a reserved provider id/,
+      )
+    }
+  })
+
   it('rejects malformed allowlists, boolean flags and trusted origins', () => {
     for (const [key, value] of [
       ['AUTH_ADMIN_EMAILS', 'not-an-email'],

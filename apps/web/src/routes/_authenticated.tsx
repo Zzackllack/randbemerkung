@@ -9,8 +9,6 @@ export const Route = createFileRoute('/_authenticated')({
         to: '/login',
         search: {
           redirect: location.href,
-          error:
-            context.authState.status === 'denied' ? 'access_denied' : undefined,
         },
       })
     }

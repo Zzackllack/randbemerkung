@@ -23,16 +23,7 @@ export async function resolveAuthState(
 
   const user = session.user as typeof session.user & {
     githubLogin?: string | null
-    banned?: boolean | null
   }
-  if (user.banned) {
-    return {
-      status: 'denied',
-      email: user.email,
-      reason: 'not_allowed',
-    }
-  }
-
   const githubLogin =
     typeof user.githubLogin === 'string' ? user.githubLogin : null
   const decision = evaluateAccess(

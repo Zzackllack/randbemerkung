@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { evaluateAccess, sanitizeRedirectPath } from './authz'
+import { evaluateAccess } from './authz'
 import { baseTestConfig } from './test-helpers'
 
 const config = baseTestConfig({
@@ -74,6 +74,19 @@ describe('evaluateAccess', () => {
     )
   })
 
+  it('fails closed on malformed provider emails with extra @ segments', () => {
+    assert.deepEqual(
+      evaluateAccess(
+        {
+          email: 'user@staff.example.test@evil.example',
+          emailVerified: true,
+        },
+        config,
+      ),
+      { allowed: false, reason: 'not_allowed' },
+    )
+  })
+
   it('downgrades admin to viewer when removed from admin list but still allowed', () => {
     const withoutAdmin = baseTestConfig({
       adminEmails: [],
@@ -86,29 +99,5 @@ describe('evaluateAccess', () => {
       ),
       { allowed: true, role: 'viewer' },
     )
-  })
-})
-
-describe('sanitizeRedirectPath', () => {
-  it('allows same-origin relative paths with query and hash', () => {
-    assert.equal(sanitizeRedirectPath('/runs/abc?x=1#f'), '/runs/abc?x=1#f')
-    assert.equal(sanitizeRedirectPath(' /settings '), '/settings')
-  })
-
-  it('rejects open redirects, control characters and login loops', () => {
-    for (const input of [
-      'https://evil.example',
-      '//evil.example/path',
-      '/\\evil.example',
-      '/runs\nLocation: x',
-      '/login',
-      '/login?redirect=//evil',
-      'javascript:alert(1)',
-      undefined,
-      123,
-      '',
-    ]) {
-      assert.equal(sanitizeRedirectPath(input), '/')
-    }
   })
 })

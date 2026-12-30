@@ -41,7 +41,9 @@ services:
     ports:
       # Default to loopback. Bind the NetBird IP or put a TLS reverse proxy in
       # front before exposing the dashboard. Authentik can be used as the OIDC
-      # provider; forward-auth header trust is not used.
+      # provider; forward-auth header trust is not used. BETTER_AUTH_URL must be
+      # the public https origin; rate-limit login at the proxy (Better Auth's
+      # shared-bucket limiter is disabled).
       - "${WEB_BIND_ADDRESS:-127.0.0.1}:${WEB_PORT:-3000}:3000"
     security_opt:
       - no-new-privileges:true

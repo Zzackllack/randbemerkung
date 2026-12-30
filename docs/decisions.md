@@ -97,23 +97,32 @@ requirements source is [Configs issue #172](https://github.com/Zzackllack/Config
   admin (`AUTH_LOCAL_ADMIN_ENABLED` + admin email, hidden password prompt or
   `--password-stdin`) covers IdP-less instances. Public signup and
   `/api/auth/sign-up/email` are disabled; verified emails only, verified-only
-  linking. Better Auth stores a DB role (default viewer), but app authorization
-  recomputes viewer/admin from env on every request (`requireUser`/`requireAdmin`
-  and actor resolution), so allowlist/admin removal takes effect immediately on
-  existing sessions and after restart. DB sessions expire after 7 d (1 d
-  updateAge), `cookieCache` disabled, httpOnly/SameSite=Lax cookies, Secure on
-  https base URLs, CSRF origin checks/trusted origins always enabled. Config is
-  loaded at start; env changes need a restart, then sessions are rechecked.
-  Production fails fast (exit 1) on missing/invalid secret, base URL, auth
-  method, access rule or partial provider config. The `_authenticated` layout
-  protects browser routes (sanitized same-origin `redirect`), and every Start
-  server function requires a session/role (401/403; client bundles stay free of
-  server auth modules). Authentik remains usable as the OIDC IdP; no
-  forward-auth header trust is used and `X-Forwarded-User` is never trusted. A
-  TLS reverse proxy can still be layered in front. The reviewer dashboard API
-  stays bearer-token-protected and off the public internet; only
-  `/webhooks/github` should be reachable through the public ingress (tunnel/relay
-  still an open choice). Web server functions pass optional authenticated actor
+  linking. Roles are computed from env on every request
+  (`requireUser`/`requireAdmin` and actor resolution), not from a DB role, so
+  allowlist/admin removal takes effect immediately on existing sessions and
+  after restart. Better Auth's admin plugin is not mounted: the local admin
+  account is provisioned server-side by the CLI, removing `/api/auth/admin/*`
+  privilege-escalation endpoints; `githubLogin`/`emailVerified` cannot be set by
+  client endpoints. DB sessions expire after 7 d (1 d updateAge), `cookieCache`
+  disabled, httpOnly/SameSite=Lax cookies, Secure on https base URLs, CSRF
+  origin checks/trusted origins always enabled. Config is loaded at start; env
+  changes need a restart, then sessions are rechecked. Production requires https
+  URLs and a non-`:memory:` DB and fails fast (exit 1) on missing/invalid
+  secret, base URL, auth method, access rule, partial provider config, reserved
+  provider IDs, or a method/rule combination that cannot authenticate anyone.
+  Better Auth's shared-bucket in-memory rate limiter is disabled because Fetch
+  requests have no trustworthy client IP; rate-limit the login route at the TLS
+  proxy/IdP. The `_authenticated` layout protects browser routes (sanitized
+  same-origin `redirect`), and every dashboard server function requires a
+  session/role (401/403; auth-state/login-options bootstrap functions are public;
+  client bundles stay free of server auth modules). Query/mutation auth failures
+  redirect to `/login`, and authenticated responses carry `private, no-store`.
+  Authentik remains usable as the OIDC IdP; no forward-auth header trust is used
+  and `X-Forwarded-User` is never trusted. A TLS reverse proxy can still be
+  layered in front. The reviewer dashboard API stays bearer-token-protected,
+  fails closed with 503 when its token is unconfigured, and stays off the public
+  internet; only `/webhooks/github` should be reachable through the public
+  ingress (tunnel/relay still an open choice). Web server functions pass optional authenticated actor
   headers (`x-randbemerkung-actor-id`/`-email`/`-role`) to the reviewer as
   metadata for structured audit logs (settings, allowlist, retry, demo
   simulate); reviewer auth never reads them, and partial/invalid headers return

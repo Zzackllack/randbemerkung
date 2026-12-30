@@ -37,7 +37,8 @@ pnpm dev
 The admin CLI prompts for a hidden password (or accepts `--password-stdin`; no
 plaintext password env). Open <http://127.0.0.1:3000> and sign in at `/login`
 with the admin email and password. Auth is always on, including demo mode; the
-web auth DB is `./data/auth.db` locally. The reviewer starts in demo mode,
+web auth DB is `apps/web/data/auth.db` locally (`./data/auth.db` relative to
+`apps/web`). The reviewer starts in demo mode,
 seeds the `demo-org` installation and two review runs, and exposes a
 **Simulate pull request** button after admin sign-in. The demo gateway and
 agent runner exercise the real pipeline — settings, allowlist, findings
@@ -50,6 +51,10 @@ pnpm typecheck
 pnpm test
 pnpm check
 pnpm verify
+# Built-server integration smoke (included in verify after build):
+pnpm --filter @randbemerkung/web build && pnpm --filter @randbemerkung/web test:built
+# Docker image build + CLI/migrations/login/restart smoke (needs Docker):
+pnpm --filter @randbemerkung/web smoke:docker
 ```
 
 ## Repository layout
@@ -122,9 +127,13 @@ Key behaviours:
   TanStack Start integration (`/api/auth/*`), SQLite sessions and default-deny
   access. Only allowlisted emails, domains or GitHub logins can sign in; roles
   are viewer by default and admin for `AUTH_ADMIN_EMAILS`. Email verification is
-  required, public sign-up is disabled, and every Start server function checks
-  the session and role (401 anonymous, 403 denied). Roles are recomputed from
-  env on every request, so allowlist/admin changes apply to existing sessions.
+  required, public sign-up is disabled, and every dashboard Start server
+  function in `src/server/functions.ts` checks the session and role (401
+  anonymous, 403 denied; auth-state/login-options bootstrap functions are
+  intentionally public). Roles are recomputed from env on every request, so
+  allowlist/admin changes apply to existing sessions. Better Auth admin-plugin
+  endpoints are not mounted; the local admin credential is provisioned
+  server-side via the CLI.
   OIDC (Authentik, Keycloak, Authelia, Entra ID, Google Workspace), optional
   GitHub OAuth and a local admin bootstrap are supported. Reviewer `/api/*`
   stays bearer-token-only and private; the web server forwards optional
@@ -187,8 +196,14 @@ Key behaviours:
    docker compose -f compose.web.yaml run --rm -it web node create-admin.mjs --email admin@example.com
    ```
 
-   The web container fails fast in production on missing/invalid auth config,
-   partial provider config, no auth method or no access rule. Auth data lives
+   Production requires an `https://` base URL, OIDC URLs and trusted origins,
+   and a persistent (non-`:memory:`) auth DB; it fails fast on missing/invalid
+   auth config, partial provider config, no auth method, no access rule or a
+   method/rule combination that cannot authenticate anyone (for example local
+   admin without `AUTH_ADMIN_EMAILS`, or OIDC-only with only a GitHub-login
+   allowlist). Built-in Better Auth rate limiting is disabled because the fetch
+   request has no trustworthy client IP; rate-limit the login route at the TLS
+   proxy/IdP. Auth data lives
    in the named volume `web-auth` mounted at `/data` (`/data/auth.db`), separate
    from the reviewer DB; back it up together with the reviewer volume (stop the
    container or use SQLite's online backup so the file and its `-wal`/`-shm`
@@ -221,7 +236,7 @@ See [.env.example](.env.example). The important groups:
 - Web: `REVIEWER_API_URL`, `REVIEWER_API_TOKEN`, `PORT`.
 - Web auth (always enabled, also in demo):
   - Core: `BETTER_AUTH_SECRET` (≥32 chars), `BETTER_AUTH_URL` (public origin),
-    `AUTH_DATABASE_PATH` (container `/data/auth.db` or local `./data/auth.db`),
+    `AUTH_DATABASE_PATH` (container `/data/auth.db`; local `./data/auth.db` relative to `apps/web`, i.e. `apps/web/data/auth.db` from the repo root),
     `AUTH_MIGRATIONS_DIR` (container `/app/migrations`), optional
     `AUTH_TRUSTED_ORIGINS` (base URL is always trusted).
   - Access (default deny): `AUTH_ALLOWED_EMAILS` (exact), `AUTH_ALLOWED_DOMAINS`
@@ -258,7 +273,10 @@ Implemented scaffold scope:
   with polling and retry, installations allowlist, settings form.
 - App-level web auth: Better Auth 1.7 OIDC/GitHub/local admin, default-deny
   allowlists, viewer/admin roles, protected server functions, login/sign-out
-  UI and actor metadata forwarded to reviewer audit logs.
+  UI and actor metadata forwarded to reviewer audit logs. `pnpm verify` also
+  runs the built-server integration smoke (`test:built`) covering HTTP auth,
+  CSRF/cookies, 401/403 server functions, restart persistence and bundle
+  isolation.
 - Both compose stacks and Dockerfiles; demo mode with seeded runs.
 
 Still open (from #172): public ingress choice (tunnel vs relay), live Sysbox

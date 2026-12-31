@@ -89,10 +89,11 @@ export class DemoGitHubGateway implements GitHubGateway {
     return run('demo-installation-token')
   }
 
-  async getPullRequestState(target: ReviewHead) {
+  async getPullRequestState(target: ReviewHead & { baseSha: string }) {
     return {
       repositoryId: DEMO_REPOSITORY_ID,
       headSha: target.headSha,
+      baseSha: target.baseSha,
       closed: false,
       draft: false,
       fork: false,

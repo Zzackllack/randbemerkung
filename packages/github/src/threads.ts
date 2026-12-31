@@ -15,6 +15,7 @@ const stateSchema = z.object({
   repository: z.object({
     databaseId: z.number().int().positive(),
     pullRequest: head.extend({
+      baseRefOid: z.string().min(1),
       isDraft: z.boolean(),
       isCrossRepository: z.boolean(),
       changedFiles: z.number().int().nonnegative(),
@@ -78,6 +79,7 @@ export async function getReviewState(
   return {
     repositoryId: databaseId,
     headSha: pr.headRefOid,
+    baseSha: pr.baseRefOid,
     closed: pr.closed,
     draft: pr.isDraft,
     fork: pr.isCrossRepository || !pr.headRepository,

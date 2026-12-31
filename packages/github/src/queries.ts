@@ -12,7 +12,7 @@ export const reviewQueries = {
     repository(owner: $owner, name: $repo) {
       databaseId
       pullRequest(number: $number) {
-        headRefOid closed isDraft isCrossRepository changedFiles
+        headRefOid baseRefOid closed isDraft isCrossRepository changedFiles
         author { __typename }
         headRepository { id }
       }

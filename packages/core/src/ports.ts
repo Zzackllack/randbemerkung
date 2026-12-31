@@ -246,6 +246,7 @@ export type CheckRunInput = {
 export interface PullRequestState {
   repositoryId: number
   headSha: string
+  baseSha: string
   closed: boolean
   draft: boolean
   fork: boolean
@@ -281,7 +282,9 @@ export interface GitHubGateway {
     target: CheckoutTarget,
     run: (token: string) => Promise<T>,
   ): Promise<T>
-  getPullRequestState(target: ReviewHead): Promise<PullRequestState>
+  getPullRequestState(
+    target: ReviewHead & Pick<ReviewRun, 'baseSha'>,
+  ): Promise<PullRequestState>
   listReviewThreads(target: ReviewHead): Promise<ReviewThread[]>
   applyThreadChange(target: ReviewHead, change: ThreadChange): Promise<boolean>
   listPullRequestFiles(

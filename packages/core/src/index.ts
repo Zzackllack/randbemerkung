@@ -1,6 +1,7 @@
 export * from './agent'
 export * from './api'
 export * from './diff'
+export * from './documentation'
 export * from './events'
 export * from './failures'
 export * from './http'

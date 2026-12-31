@@ -75,6 +75,7 @@ class FakeGitHubGateway implements GitHubGateway {
     return {
       repositoryId: 100,
       headSha: target.headSha,
+      baseSha: 'base-sha-1',
       closed: false,
       draft: false,
       fork: false,

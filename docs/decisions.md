@@ -41,9 +41,12 @@ requirements source is [Configs issue #172](https://github.com/Zzackllack/Config
   the UI; new installations always start blocked. Suspension or uninstall
   clears approval and cancels active work, and lifting a suspension requires
   fresh approval. Org/repo allowlists can be layered on later.
-- **Check name / branding:** configurable in settings, default
-  `Randbemerkung`; env default `REVIEW_CHECK_NAME`. App display name comes from
-  the GitHub App itself.
+- **Branding** lives on the web service so the sign-in page can show a
+  consistent identity even if the reviewer is offline. The
+  [branding editor](../README.md#reviewer-branding) exports an avatar for
+  GitHub App registration. Changing the dashboard name leaves the GitHub
+  App and required check names alone. The check name comes from reviewer
+  settings, with `REVIEW_CHECK_NAME` defaulting to `Randbemerkung`.
 - **Review scope:** review-only; the agent is instructed not to push. Write
   access / fix commits remain an open decision.
 - **Deduplication** compares the latest head for each installation, repo and

@@ -53,6 +53,13 @@ function GitHubApp() {
         dashboard sign-in separate.
       </p>
       <p>
+        <Link className="text-accent underline" to="/branding">
+          Edit branding
+        </Link>{' '}
+        to prepare a name, badge color and downloadable avatar for the App.
+        Apply them separately on GitHub.
+      </p>
+      <p>
         Give Pull requests and Checks read and write access, and Contents read
         access. Subscribe to <strong>Pull request</strong> events.
       </p>

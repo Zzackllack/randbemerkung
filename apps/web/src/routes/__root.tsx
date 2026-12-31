@@ -10,17 +10,18 @@ import {
   useLocation,
 } from '@tanstack/react-router'
 import { TanStackRouterDevtools } from '@tanstack/react-router-devtools'
+import { avatarSource, DEFAULT_BRANDING } from '@/lib/branding'
 import { getAuthState } from '@/server/auth-functions'
 import appCss from '@/styles/app.css?url'
 
 export const Route = createRootRouteWithContext<{
   queryClient: QueryClient
 }>()({
-  head: () => ({
+  head: ({ match }) => ({
     meta: [
       { charSet: 'utf-8' },
       { name: 'viewport', content: 'width=device-width, initial-scale=1' },
-      { title: 'Randbemerkung' },
+      { title: match.context.branding?.name ?? DEFAULT_BRANDING.name },
       {
         name: 'description',
         content:
@@ -29,16 +30,22 @@ export const Route = createRootRouteWithContext<{
     ],
     links: [
       { rel: 'stylesheet', href: appCss },
-      { rel: 'icon', href: '/favicon.svg', type: 'image/svg+xml' },
+      {
+        rel: 'icon',
+        href:
+          !match.context.branding ||
+          (match.context.branding.name === DEFAULT_BRANDING.name &&
+            match.context.branding.badgeColor === DEFAULT_BRANDING.badgeColor &&
+            match.context.branding.avatar === null)
+            ? '/favicon.svg'
+            : avatarSource(match.context.branding),
+      },
     ],
   }),
   headers: () => ({
     'Cache-Control': 'private, no-store',
   }),
-  beforeLoad: async () => {
-    const authState = await getAuthState()
-    return { authState }
-  },
+  beforeLoad: () => getAuthState(),
   component: RootComponent,
   errorComponent: RootError,
   notFoundComponent: NotFound,

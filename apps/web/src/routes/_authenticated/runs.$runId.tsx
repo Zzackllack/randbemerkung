@@ -32,8 +32,8 @@ import { runQueryOptions } from '@/lib/queries'
 import { retryRun } from '@/server/functions'
 
 export const Route = createFileRoute('/_authenticated/runs/$runId')({
-  head: () => ({
-    meta: [{ title: 'Review run · Randbemerkung' }],
+  head: ({ match }) => ({
+    meta: [{ title: `Review run · ${match.context.branding.name}` }],
   }),
   loader: ({ params, context }) =>
     context.queryClient.ensureQueryData(runQueryOptions(params.runId)),

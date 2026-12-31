@@ -329,6 +329,8 @@ function uploadedServerFnIds() {
     getOverview: idFor('getOverview'),
     getSetupStatus: idFor('getSetupStatus'),
     getAuditPage: idFor('getAuditPage'),
+    getBrandingHistory: idFor('getBrandingHistory'),
+    updateBranding: idFor('updateBranding'),
     getRepositoryModels: idFor('getRepositoryModels'),
     saveSettings: idFor('saveSettings'),
     saveRepositoryModel: idFor('saveRepositoryModel'),
@@ -423,7 +425,14 @@ try {
       .prepare("select name from sqlite_master where type = 'table'")
       .all()
       .map((row) => row.name)
-    for (const table of ['user', 'session', 'account', 'verification']) {
+    for (const table of [
+      'user',
+      'session',
+      'account',
+      'verification',
+      'branding',
+      'branding_changes',
+    ]) {
       assert.ok(tables.includes(table), `missing auth table ${table}`)
     }
   } finally {
@@ -556,6 +565,30 @@ try {
       },
       body: JSON.stringify(toJSON({ data })),
     })
+  const identity = { name: 'ZLB-Review', badgeColor: '#24486e', avatar: 'zlb' }
+  const upload = await postServerFn(base, ids.updateBranding, {
+    ...identity,
+    avatar: { rgba: Buffer.alloc(256 * 256 * 4, 255).toString('base64') },
+  })
+  assert.equal(upload.status, 200, await upload.text())
+  const publicLogin = await (await fetch(`${base}/login`)).text()
+  const avatarPath = publicLogin.match(/\/api\/avatar\?v=[a-f0-9]{64}/)?.[0]
+  assert.ok(avatarPath)
+  assert.ok(!publicLogin.includes('data:image/png;base64,'))
+  const image = await fetch(base + avatarPath)
+  assert.equal(image.headers.get('content-type'), 'image/png')
+  assert.match(image.headers.get('cache-control') ?? '', /no-store/)
+  const png = Buffer.from(await image.arrayBuffer())
+  assert.equal(png.readUInt32BE(16), 256)
+  assert.equal(png.readUInt32BE(20), 256)
+  const branded = await postServerFn(base, ids.updateBranding, identity)
+  assert.equal(branded.status, 200, await branded.text())
+  assert.equal((await fetch(base + avatarPath)).status, 404)
+  const editor = await fetch(`${base}/branding`, { headers })
+  const editorHtml = await editor.text()
+  assert.equal(editor.status, 200, editorHtml)
+  assert.match(editorHtml, /Branding · ZLB-Review/)
+  assert.match(editorHtml, /Recent branding changes/)
   const saveDocsPolicy = await postServerFn(base, ids.saveSettings, {
     ...settings,
     reviewDocsOnly: false,
@@ -631,6 +664,30 @@ try {
     }),
   )
   await waitForServer(second.child, second.logs, secondPort)
+  const login = await fetch(`${secondBase}/login`)
+  const loginHtml = await login.text()
+  assert.match(loginHtml, /Sign in · ZLB-Review/)
+  assert.ok(!loginHtml.includes(adminEmail))
+  assert.ok(!loginHtml.includes('Recent branding changes'))
+  const deniedBranding = await postServerFn(
+    secondBase,
+    ids.updateBranding,
+    identity,
+  )
+  assert.equal(deniedBranding.status, 403)
+  const deniedHistory = await fetch(
+    `${secondBase}/_serverFn/${ids.getBrandingHistory}`,
+    { headers },
+  )
+  assert.equal(deniedHistory.status, 403)
+  const viewerBranding = await fetch(`${secondBase}/branding`, {
+    headers,
+    redirect: 'manual',
+  })
+  assert.equal(viewerBranding.status, 307)
+  console.log(
+    'PASS branding persistence, public sign-in and admin-only editor and history',
+  )
   const readAfterRestart = await fetch(
     `${secondBase}/_serverFn/${ids.getOverview}`,
     { headers: { cookie, 'sec-fetch-site': 'same-origin' } },

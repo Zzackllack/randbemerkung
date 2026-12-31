@@ -23,8 +23,8 @@ import { overviewQueryOptions } from '@/lib/queries'
 import { simulatePr } from '@/server/functions'
 
 export const Route = createFileRoute('/_authenticated/')({
-  head: () => ({
-    meta: [{ title: 'Overview · Randbemerkung' }],
+  head: ({ match }) => ({
+    meta: [{ title: `Overview · ${match.context.branding.name}` }],
   }),
   loader: ({ context }) =>
     context.queryClient.ensureQueryData(overviewQueryOptions()),

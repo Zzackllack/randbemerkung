@@ -18,10 +18,10 @@ export const Route = createFileRoute('/_authenticated')({
 })
 
 function AuthenticatedLayout() {
-  const { actor } = Route.useRouteContext()
+  const { actor, branding } = Route.useRouteContext()
   return (
     <ActorProvider actor={actor}>
-      <AppShell actor={actor}>
+      <AppShell actor={actor} branding={branding}>
         <Outlet />
       </AppShell>
     </ActorProvider>

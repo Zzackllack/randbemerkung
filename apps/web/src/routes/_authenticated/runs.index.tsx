@@ -113,8 +113,8 @@ const columns: Array<ColumnDef<RunTableFeatures, ReviewRunSummaryDto>> = [
 
 export const Route = createFileRoute('/_authenticated/runs/')({
   validateSearch: (search): RunsSearch => runsSearchSchema.parse(search),
-  head: () => ({
-    meta: [{ title: 'Reviews · Randbemerkung' }],
+  head: ({ match }) => ({
+    meta: [{ title: `Reviews · ${match.context.branding.name}` }],
   }),
   loader: ({ context }) =>
     context.queryClient.ensureQueryData(runsQueryOptions()),

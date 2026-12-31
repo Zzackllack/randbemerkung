@@ -69,16 +69,18 @@ Reviewer DB (`DATABASE_PATH`):
 | `settings`        | JSON-encoded `ReviewSettings` under key `review_settings`                                                                                                           |
 
 Web auth DB (`AUTH_DATABASE_PATH`, separate SQLite file and `web-auth` volume;
-schema in `apps/web/src/server/auth-schema.ts`, migrations in
+schemas in `apps/web/src/server/auth-schema.ts` and `branding-schema.ts`, migrations in
 `apps/web/drizzle`, applied at startup by the Nitro plugin
 `src/server/startup-plugin.ts`):
 
-| Table          | Purpose                                                                                            |
-| -------------- | -------------------------------------------------------------------------------------------------- |
-| `user`         | Account email, verified flag and mapped GitHub login (roles are env-derived, not stored in the DB) |
-| `session`      | Server-side sessions with expiry, IP/user agent and token; 7 d expiry, 1 d updateAge               |
-| `account`      | Provider accounts (OIDC/GitHub/local password hash), tokens and provider-scoped IDs                |
-| `verification` | Short-lived verification tokens/records for auth flows                                             |
+| Table              | Purpose                                                                                            |
+| ------------------ | -------------------------------------------------------------------------------------------------- |
+| `user`             | Account email, verified flag and mapped GitHub login (roles are env-derived, not stored in the DB) |
+| `session`          | Server-side sessions with expiry, IP/user agent and token; 7 d expiry, 1 d updateAge               |
+| `account`          | Provider accounts (OIDC/GitHub/local password hash), tokens and provider-scoped IDs                |
+| `branding`         | Current public name, badge color and avatar, with a built-in fallback before the first save        |
+| `branding_changes` | Admin ID, email, timestamp and field changes without image data                                    |
+| `verification`     | Short-lived verification tokens/records for auth flows                                             |
 
 Sessions are opaque cookies (httpOnly, SameSite=Lax, Secure when the base URL is
 https, `cookieCache` disabled). Backups of the `web-auth` volume hold users,
@@ -102,6 +104,26 @@ queued ──▶ running ──▶ completed
   failed. A force-push back to an older SHA gets a fresh review because there
   was an intervening head.
 - `ReviewService.createRetry` creates a new run with `trigger = manual`.
+
+## Dashboard branding
+
+The root route reads the public identity with the session bootstrap. The
+web service owns this data so the sign-in page, `/branding` and the registration
+guide can work before the reviewer is reachable. These two web tables are
+separate from the schema exposed to Better Auth. They share startup migrations
+and backups with the web auth database.
+
+The editor, history and save functions require an admin. A single transaction
+updates the identity and records a change in `branding_changes`. The editor
+shows the newest ten entries. Older entries remain in the database. The
+reviewer audit log covers reviewer operations separately.
+
+For uploads the browser crops and resizes the image and sends a 256 × 256
+RGBA raster. The server validates the byte count and encodes a new PNG.
+The public bootstrap includes only the name, color and either a built-in mark
+or a versioned same-origin URL. `GET /api/avatar?v=…` serves only the current
+custom PNG with caching disabled. Replacing or resetting the image retires
+the old URL. No public response includes the branding history.
 
 ## Operator history
 

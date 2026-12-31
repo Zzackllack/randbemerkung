@@ -6,7 +6,7 @@ import {
   useQueryClient,
   useSuspenseQuery,
 } from '@tanstack/react-query'
-import { createFileRoute } from '@tanstack/react-router'
+import { createFileRoute, Link } from '@tanstack/react-router'
 import { Check, Save } from 'lucide-react'
 import { useState } from 'react'
 import { useActor } from '@/components/auth-context'
@@ -16,8 +16,8 @@ import { modelsQueryOptions, settingsQueryOptions } from '@/lib/queries'
 import { saveSettings } from '@/server/functions'
 
 export const Route = createFileRoute('/_authenticated/settings')({
-  head: () => ({
-    meta: [{ title: 'Settings · Randbemerkung' }],
+  head: ({ match }) => ({
+    meta: [{ title: `Settings · ${match.context.branding.name}` }],
   }),
   loader: ({ context }) =>
     Promise.all([
@@ -79,7 +79,14 @@ function SettingsPage() {
     <div className="space-y-6">
       <header>
         <p className="eyebrow">Behaviour</p>
-        <h1 className="page-title mt-1">Settings</h1>
+        <div className="flex items-center justify-between gap-3">
+          <h1 className="page-title mt-1">Settings</h1>
+          {canAdmin ? (
+            <Link to="/branding" className="btn btn-sm">
+              Edit branding
+            </Link>
+          ) : null}
+        </div>
         <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted">
           Control the default model, check name, and which pull requests are
           eligible for review.
@@ -176,8 +183,8 @@ function SettingsPage() {
                     />
                     <FieldError field={field} />
                     <p className="hint mt-2">
-                      The status check visible on pull requests. Defaults to{' '}
-                      <code>Randbemerkung</code> and can be white-labelled.
+                      The status check shown on pull requests. Changing the
+                      dashboard name leaves this check name unchanged.
                     </p>
                   </div>
                 )}

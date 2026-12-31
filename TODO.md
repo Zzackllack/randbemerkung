@@ -37,7 +37,7 @@ The issue should only be closed once the live-verification items (especially **G
 - [ ] **B2** One complete bot identity reused for review, chat, and engineering tasks. — reviewer uses the App identity; chat/engineering reuse is not built yet.
 - [x] **B3** Works across multiple orgs, not just the personal account. — installation-scoped design, no account-specific assumptions; live multi-org test pending.
 - [x] **B4** Public installation allowed, but usage gated by an allowlist editable in the UI or config. — default-deny installation allowlist + Installations UI; suspend/uninstall revokes access and cancels active reviews, unsuspend requires reapproval.
-- [ ] **B5** Branding: `ZLB-Review`, custom avatar, configurable badge colour. — check name is configurable; App display name/avatar are GitHub App settings; badge colour not implemented.
+- [x] **B5** Branding: `ZLB-Review`, custom avatar, configurable badge colour. — [Branding editor](README.md#reviewer-branding) with a preset, image upload, color picker, sign-in preview, PNG export and admin change history. Local browser checks cover save, upload, download, mobile layout and reset. Built HTTP tests cover persistence and viewer denial. Applying the profile to a real GitHub App remains in step 3.
 - [x] **B6** Never inherits the personal `gh` login; both identities coexist. — no `gh` login reads; installation tokens only. Runtime bridge must preserve this.
 - [ ] **B7** Least-privilege scopes: PR write, contents read, issues write. — code requests separate repository-scoped review (PR/checks write) and single-repo checkout (`contents: read`) tokens and validates/revokes grants; the real GitHub App and its scopes have not been created/verified yet.
 - [ ] **B8** Decide review-only vs. may push fix commits. — scaffold defaults to review-only (agent instructed not to push); decision remains open.
@@ -77,7 +77,7 @@ The issue should only be closed once the live-verification items (especially **G
 - [ ] **E9** SSO against the own Authentik. — OIDC support is implemented in `apps/web` (generic OIDC discovery with Authentik-compatible provider, verified ID token/email, PKCE, allowlist/roles) and exercised with a mock IdP; live Authentik OIDC login on a real deployment is still pending. No forward-auth header trust.
 - [x] **E10** App private key via env/secret, fail fast when missing. — production config validation rejects missing/invalid key and exits.
 - [x] **E11** Small footprint, few ports; 60 GB and port sprawl are disqualifying. — two small services, separate SQLite volumes (reviewer, web-auth), ports 8790 and 3000; no extra infrastructure.
-- [x] **E12** Not branded everywhere; white-label preferred. — rubric/check name is configurable and pipeline text is unbranded; UI carries the project name, App name/avatar live in GitHub settings.
+- [x] **E12** Not branded everywhere; white-label preferred. — rubric/check name is configurable and pipeline text is unbranded; dashboard identity is configurable independently of check and GitHub App settings (B5).
 
 ## F. Scope and openness
 
@@ -118,7 +118,7 @@ The issue should only be closed once the live-verification items (especially **G
 6. [x] Wire `opencode-openai-bridge` / OpenCode Go model routing and add explicit 429/fallback handling (**D1–D3, D5, D7**). — [Routing modes](docs/agent-runner.md#model-routing), model catalog filters, named fallback and fail-closed paths tested locally. D7 still needs live proof.
 7. [x] Implement review-thread reconciliation on synchronize and same-head check updates. — SQLite retry and recovery tests, force-push and resolution fixtures, Octokit HTTP simulations and offline GitHub GraphQL schema validation pass. Verify the App viewer, live thread behavior and check transitions under step 5.
 8. [ ] Publish container images and deploy via Coolify (separate frontend resource, `WEB_IMAGE`).
-9. [ ] Decide remaining open items: write access/push fixes, shared agent config, webhook ingress choice, live Authentik OIDC/GitHub OAuth proof and auth follow-ups, white-label scope.
+9. [ ] Decide remaining open items: write access/push fixes, shared agent config, webhook ingress choice, live Authentik OIDC/GitHub OAuth proof and auth follow-ups.
 10. [ ] Evaluate review quality on real PRs and iterate on the prompt/agent setup against the CodeRabbit-class target.
 
 ## Post-v1 roadmap (agreed direction, not started)

@@ -10,7 +10,9 @@ import {
   ShieldCheck,
 } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
+import { Brand } from '@/components/brand'
 import { authClient } from '@/lib/auth-client'
+import type { Branding } from '@/lib/branding'
 import { displayError } from '@/lib/errors'
 import type { Actor } from '@/server/authz'
 
@@ -28,9 +30,11 @@ const mainLinks = [
 
 export function AppShell({
   actor,
+  branding,
   children,
 }: {
   actor: Actor
+  branding: Branding
   children: ReactNode
 }) {
   const navigation =
@@ -55,7 +59,9 @@ export function AppShell({
     <div className="flex min-h-screen flex-col lg:flex-row">
       <aside className="hidden w-64 shrink-0 flex-col border-r border-line bg-surface/75 backdrop-blur-sm lg:sticky lg:top-0 lg:flex lg:h-screen">
         <div className="px-5 pt-7 pb-6">
-          <Brand />
+          <Link to="/" className="block">
+            <Brand brand={branding} />
+          </Link>
         </div>
         <nav aria-label="Main navigation" className="flex-1 space-y-1 px-3">
           {navigation.map((item) => (
@@ -81,7 +87,9 @@ export function AppShell({
 
       <header className="border-b border-line bg-surface/85 px-4 py-3 backdrop-blur-sm lg:hidden">
         <div className="flex items-center justify-between gap-4">
-          <Brand compact />
+          <Link to="/" className="min-w-0 flex-1">
+            <Brand brand={branding} compact />
+          </Link>
           <SessionBox actor={actor} compact />
         </div>
         <nav
@@ -148,7 +156,7 @@ function SessionBox({
 
   if (compact) {
     return (
-      <div className="flex min-w-0 flex-col items-end gap-1">
+      <div className="flex max-w-[60%] shrink-0 flex-col items-end gap-1">
         <div className="flex max-w-full min-w-0 items-center gap-2">
           <span
             className="hidden truncate text-xs text-muted sm:block"
@@ -221,25 +229,5 @@ function SessionBox({
         </p>
       ) : null}
     </div>
-  )
-}
-
-function Brand({ compact = false }: { compact?: boolean }) {
-  return (
-    <Link to="/" className="flex items-center gap-3">
-      <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-accent text-sm font-semibold text-white shadow-sm">
-        R
-      </span>
-      <span className="min-w-0">
-        <span className="block font-display text-lg leading-none tracking-tight text-ink">
-          Randbemerkung
-        </span>
-        {!compact ? (
-          <span className="mt-1 block text-[11px] font-medium uppercase tracking-[0.14em] text-muted">
-            PR reviewer
-          </span>
-        ) : null}
-      </span>
-    </Link>
   )
 }

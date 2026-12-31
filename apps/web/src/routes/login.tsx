@@ -2,6 +2,7 @@ import { createFileRoute, redirect } from '@tanstack/react-router'
 import { GitBranch, KeyRound, LogIn, ShieldCheck } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { z } from 'zod'
+import { Brand } from '@/components/brand'
 import { authClient } from '@/lib/auth-client'
 import { displayError } from '@/lib/errors'
 import { sanitizeRedirectPath } from '@/lib/redirect'
@@ -17,9 +18,6 @@ const loginSearchSchema = z.object({
 
 export const Route = createFileRoute('/login')({
   validateSearch: (search) => loginSearchSchema.parse(search),
-  head: () => ({
-    meta: [{ title: 'Sign in · Randbemerkung' }],
-  }),
   beforeLoad: async ({ context, search }) => {
     const redirectPath = sanitizeRedirectPath(search.redirect)
     if (context.authState.status === 'authenticated') {
@@ -28,6 +26,9 @@ export const Route = createFileRoute('/login')({
     const loginOptions = await getLoginConfiguration()
     return { loginOptions, redirectPath }
   },
+  head: ({ match }) => ({
+    meta: [{ title: `Sign in · ${match.context.branding.name}` }],
+  }),
   component: LoginPage,
 })
 
@@ -161,18 +162,8 @@ function LoginPage() {
   return (
     <div className="flex min-h-screen items-center justify-center px-4 py-10">
       <div className="w-full max-w-md">
-        <div className="mb-6 flex items-center gap-3">
-          <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-accent text-sm font-semibold text-white shadow-sm">
-            R
-          </span>
-          <div>
-            <p className="font-display text-xl leading-none tracking-tight text-ink">
-              Randbemerkung
-            </p>
-            <p className="mt-1 text-[11px] font-medium uppercase tracking-[0.14em] text-muted">
-              PR reviewer dashboard
-            </p>
-          </div>
+        <div className="mb-6">
+          <Brand brand={context.branding} login />
         </div>
 
         <section className="card p-6 sm:p-7" aria-busy={busy !== null}>

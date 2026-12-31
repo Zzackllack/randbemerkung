@@ -17,8 +17,8 @@ import {
 import { setInstallationAllowed } from '@/server/functions'
 
 export const Route = createFileRoute('/_authenticated/installations')({
-  head: () => ({
-    meta: [{ title: 'Installations · Randbemerkung' }],
+  head: ({ match }) => ({
+    meta: [{ title: `Installations · ${match.context.branding.name}` }],
   }),
   loader: ({ context }) =>
     context.queryClient.ensureQueryData(installationsQueryOptions()),

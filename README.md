@@ -177,6 +177,23 @@ Key behaviours:
   endpoint. Only an upstream 429 advances the configured fallback list.
   The dashboard preserves both requested and effective models.
 
+## Reviewer branding
+
+Open **Settings → Edit branding** as an admin or go directly to `/branding`
+when the reviewer is offline. Select **Use ZLB-Review** for the blue speech
+bubble mark, or enter a name and a six-digit hex badge color. Choose **Use
+initial** for a monogram or upload a PNG, JPEG or WebP up to 5 MB. Check the
+center crop in the preview before selecting **Save branding**.
+
+The name and avatar are public on the sign-in page. They also appear in
+dashboard navigation and browser tabs. **Use defaults** followed by **Save
+branding** restores Randbemerkung. The editor shows the ten latest changes.
+
+**Download PNG** exports the current preview at 512 × 512 without saving.
+Apply the name, avatar and badge color separately in GitHub App settings.
+The check name in **Settings** stays independent so existing required checks
+keep their names. [Storage and access details](docs/architecture.md#dashboard-branding).
+
 ## Production setup
 
 After signing in as an admin, open **Setup** (`/setup`). The guide works

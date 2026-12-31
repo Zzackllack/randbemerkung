@@ -7,13 +7,15 @@ import { auditQueryOptions } from '@/lib/queries'
 
 export const Route = createFileRoute('/_authenticated/audit')({
   validateSearch: (search): AuditQuery => auditQuerySchema.parse(search),
-  head: () => ({ meta: [{ title: 'Audit log · Randbemerkung' }] }),
   beforeLoad: ({ context }) => {
     if (context.actor.role !== 'admin') throw redirect({ to: '/' })
   },
   loaderDeps: ({ search }) => ({ before: search.before }),
   loader: ({ context, deps }) =>
     context.queryClient.fetchQuery(auditQueryOptions(deps.before)),
+  head: ({ match }) => ({
+    meta: [{ title: `Audit log · ${match.context.branding.name}` }],
+  }),
   component: AuditPage,
 })
 

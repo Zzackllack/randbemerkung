@@ -56,6 +56,7 @@ Demo mode needs no GitHub or model credentials: copy `.env.example` to `.env`, r
 - Ports in `packages/core/src/ports.ts` are the seams for tests. Keep `ReviewService` independent of Octokit, SQLite and HTTP.
 - Tests use `node:test`; use `openDatabase(':memory:')` for store tests and fakes implementing the ports for service tests.
 - Check inline findings against GitHub diff patches before posting (`anchorFindings`); anything unanchorable is folded into the review body, never silently dropped.
+- Dashboard branding is web-local. `/branding` and its history require an admin. Sign-in bootstrap and the current PNG at `/api/avatar` are public. Keep branding tables out of Better Auth's adapter schema and use `auth:db:generate` for web migrations.
 - Check run names come from settings (`checkName`, default `Randbemerkung`); do not hardcode branding in the pipeline.
 
 ## Known gaps / next steps

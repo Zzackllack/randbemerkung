@@ -12,11 +12,13 @@ import {
 } from '@/lib/setup'
 
 export const Route = createFileRoute('/_authenticated/setup')({
-  head: () => ({ meta: [{ title: 'Setup · Randbemerkung' }] }),
   beforeLoad: ({ context }) => {
     if (context.actor.role !== 'admin') throw redirect({ to: '/' })
   },
   loader: ({ context }) => context.queryClient.fetchQuery(setupQueryOptions()),
+  head: ({ match }) => ({
+    meta: [{ title: `Setup · ${match.context.branding.name}` }],
+  }),
   component: SetupPage,
 })
 

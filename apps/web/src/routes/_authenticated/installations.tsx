@@ -9,7 +9,10 @@ import { Building2, ShieldCheck, User } from 'lucide-react'
 import { useActor } from '@/components/auth-context'
 import { displayError } from '@/lib/errors'
 import { formatDateTime } from '@/lib/format'
-import { installationsQueryOptions } from '@/lib/queries'
+import {
+  installationsQueryOptions,
+  repositoryModelsQueryOptions,
+} from '@/lib/queries'
 import { setInstallationAllowed } from '@/server/functions'
 
 export const Route = createFileRoute('/_authenticated/installations')({
@@ -33,6 +36,9 @@ function InstallationsPage() {
     onSuccess: async () => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['installations'] }),
+        queryClient.invalidateQueries({
+          queryKey: repositoryModelsQueryOptions().queryKey,
+        }),
         queryClient.invalidateQueries({ queryKey: ['overview'] }),
       ])
     },

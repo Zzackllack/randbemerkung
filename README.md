@@ -157,6 +157,11 @@ Key behaviours:
   `/v1/models` endpoint (`MODEL_CATALOG_URL`, e.g. the existing
   `opencode-openai-bridge`), with env fallback. Use `MODEL_CATALOG_PREFIX=go-`
   to show its Go namespace.
+- **Repository models.** In **Settings → Repository models**, admins can
+  pin a model or choose **Use default** to follow the global setting again.
+  Repositories appear after a pull request event on an allowed installation.
+  Pins affect new reviews. Queued runs and manual retries keep their original
+  requested model. The runner's provider rules and allowlist still apply.
 - **[Model routing](docs/agent-runner.md#model-routing).** A private per-run
   relay supports the existing proxy, direct OpenCode Go or an OpenAI-compatible
   endpoint. Only an upstream 429 advances the configured fallback list.
@@ -269,7 +274,7 @@ Implemented scaffold scope:
 - Agent runner port with container bridge client and structured-result
   validation; GitHub review + check posting with fail-closed error path.
 - Diff anchoring with tests; verdict/check mapping; configurable settings,
-  check name, model default.
+  check name, global model default and per-repository overrides.
 - Dashboard: overview, runs table with sorting/filtering/URL state, run detail
   with polling and retry, installations allowlist, settings form.
 - App-level web auth: Better Auth 1.7 OIDC/GitHub/local admin, default-deny

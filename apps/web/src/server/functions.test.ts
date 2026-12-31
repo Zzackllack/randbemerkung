@@ -7,11 +7,13 @@ import { closeWebAuthForTests, getWebAuth } from './auth'
 import {
   getModels,
   getOverview,
+  getRepositoryModels,
   getRun,
   getSettings,
   listInstallations,
   listRuns,
   retryRun,
+  saveRepositoryModel,
   saveSettings,
   setInstallationAllowed,
   simulatePr,
@@ -166,6 +168,12 @@ describe('protected Start server functions', () => {
       ['getSettings', getSettings, undefined],
       ['saveSettings', saveSettings, REVIEW_SETTINGS_DEFAULTS],
       ['getModels', getModels, undefined],
+      ['getRepositoryModels', getRepositoryModels, undefined],
+      [
+        'saveRepositoryModel',
+        saveRepositoryModel,
+        { installationId: 1, repositoryId: 2, model: null },
+      ],
       ['simulatePr', simulatePr, undefined],
     ]
     for (const [name, fn, data] of cases) {
@@ -191,6 +199,7 @@ describe('protected Start server functions', () => {
       ['listInstallations', listInstallations, undefined],
       ['getSettings', getSettings, undefined],
       ['getModels', getModels, undefined],
+      ['getRepositoryModels', getRepositoryModels, undefined],
     ]
     for (const [name, fn, data] of reads) {
       const outcome = await callServerFn(fn, { cookie: viewerCookie, data })
@@ -206,6 +215,11 @@ describe('protected Start server functions', () => {
         { id: 1, allowed: true },
       ],
       ['saveSettings', saveSettings, REVIEW_SETTINGS_DEFAULTS],
+      [
+        'saveRepositoryModel',
+        saveRepositoryModel,
+        { installationId: 1, repositoryId: 2, model: 'model-a' },
+      ],
       ['simulatePr', simulatePr, undefined],
     ]
     for (const [name, fn, data] of mutations) {
@@ -222,7 +236,7 @@ describe('protected Start server functions', () => {
     }
   })
 
-  it('lets an admin mutate settings, installations, retries and demo simulation', async () => {
+  it('lets an admin mutate settings, repository models, installations, retries and demo simulation', async () => {
     const mutations: Array<[string, unknown, unknown]> = [
       ['retryRun', retryRun, { id: 'run-1' }],
       [
@@ -231,6 +245,11 @@ describe('protected Start server functions', () => {
         { id: 1, allowed: true },
       ],
       ['saveSettings', saveSettings, REVIEW_SETTINGS_DEFAULTS],
+      [
+        'saveRepositoryModel',
+        saveRepositoryModel,
+        { installationId: 1, repositoryId: 2, model: null },
+      ],
       ['simulatePr', simulatePr, undefined],
     ]
     for (const [name, fn, data] of mutations) {
@@ -246,5 +265,13 @@ describe('protected Start server functions', () => {
     })
     assert.ok(outcome.error instanceof Response)
     assert.equal((outcome.error as Response).status, 401)
+  })
+
+  it('validates repository model writes before forwarding them', async () => {
+    const outcome = await callServerFn(saveRepositoryModel, {
+      cookie: adminCookie,
+      data: { installationId: 0, repositoryId: 2, model: null },
+    })
+    assert.ok(outcome.error, 'invalid repository model was accepted')
   })
 })

@@ -10,6 +10,7 @@ import { createFileRoute } from '@tanstack/react-router'
 import { Check, Save } from 'lucide-react'
 import { useState } from 'react'
 import { useActor } from '@/components/auth-context'
+import { RepositoryModels } from '@/components/repository-models'
 import { displayError } from '@/lib/errors'
 import { modelsQueryOptions, settingsQueryOptions } from '@/lib/queries'
 import { saveSettings } from '@/server/functions'
@@ -81,7 +82,7 @@ function SettingsPage() {
         <h1 className="page-title mt-1">Settings</h1>
         <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted">
           Control the default model, check name, and which pull requests are
-          eligible for review. Changes apply to newly queued runs.
+          eligible for review.
         </p>
       </header>
 
@@ -140,7 +141,8 @@ function SettingsPage() {
                     <p className="hint mt-2">
                       Models are discovered from <code>MODEL_CATALOG_URL</code>{' '}
                       (OpenAI-compatible <code>/v1/models</code>). Until
-                      configured, only the environment fallback is shown.
+                      configured, the list uses <code>AVAILABLE_MODELS</code>{' '}
+                      and the default model.
                     </p>
                   </div>
                 )}
@@ -293,6 +295,12 @@ function SettingsPage() {
           ) : null}
         </div>
       </form>
+
+      <RepositoryModels
+        canAdmin={canAdmin}
+        defaultModel={settings.defaultModel}
+        modelIds={modelIds}
+      />
     </div>
   )
 }

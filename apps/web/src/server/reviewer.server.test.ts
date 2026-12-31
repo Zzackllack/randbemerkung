@@ -4,9 +4,11 @@ import { after, before, describe, it } from 'node:test'
 import { REVIEW_SETTINGS_DEFAULTS } from '@randbemerkung/core'
 import {
   fetchOverview,
+  fetchRepositoryModels,
   retryReviewRun,
   simulatePullRequest,
   updateInstallationAllowed,
+  updateRepositoryModel,
   updateSettings,
 } from './reviewer.server'
 
@@ -19,6 +21,8 @@ const actor = {
 interface Seen {
   url: string
   headers: Headers
+  method: string
+  body: unknown
 }
 
 const seen: Seen[] = []
@@ -44,8 +48,11 @@ async function readBody(request: IncomingMessage): Promise<unknown> {
 before(async () => {
   server = createServer((request, response) => {
     void (async () => {
+      const body = await readBody(request)
       seen.push({
         url: request.url ?? '',
+        method: request.method ?? 'GET',
+        body,
         headers: new Headers(
           Object.entries(request.headers).flatMap(([key, value]) =>
             value === undefined
@@ -54,7 +61,6 @@ before(async () => {
           ),
         ),
       })
-      const body = await readBody(request)
       const url = request.url ?? '/'
       if (url === '/api/overview') {
         return respond(response, {
@@ -115,6 +121,28 @@ before(async () => {
       if (url === '/api/settings') {
         return respond(response, { settings: body })
       }
+      if (url === '/api/repository-models' && request.method === 'GET') {
+        return respond(response, {
+          repositories: [
+            {
+              installationId: 1,
+              repositoryId: 42,
+              fullName: 'org/repo',
+              model: null,
+            },
+          ],
+        })
+      }
+      if (url === '/api/repository-models' && request.method === 'PUT') {
+        return respond(response, {
+          repository: {
+            installationId: 1,
+            repositoryId: 42,
+            fullName: 'org/repo',
+            model: (body as { model: string | null }).model,
+          },
+        })
+      }
       if (url === '/api/demo/simulate') {
         return respond(response, { status: 'queued', runId: 'run-1' })
       }
@@ -155,9 +183,14 @@ describe('reviewer server bridge', () => {
     await retryReviewRun('run-1', actor)
     await updateInstallationAllowed(1, true, actor)
     await updateSettings(REVIEW_SETTINGS_DEFAULTS, actor)
+    await fetchRepositoryModels(actor)
+    await updateRepositoryModel(
+      { installationId: 1, repositoryId: 42, model: 'model-a' },
+      actor,
+    )
     await simulatePullRequest(actor)
 
-    assert.equal(seen.length, 5)
+    assert.equal(seen.length, 7)
     for (const request of seen) {
       assert.equal(
         request.headers.get('authorization'),
@@ -179,5 +212,28 @@ describe('reviewer server bridge', () => {
     seen.length = 0
     await fetchOverview()
     assert.equal(seen[0]?.headers.get('x-randbemerkung-actor-id'), null)
+  })
+
+  it('uses the repository models GET and PUT contracts', async () => {
+    seen.length = 0
+    const repositories = await fetchRepositoryModels(actor)
+    const saved = await updateRepositoryModel(
+      { installationId: 1, repositoryId: 42, model: null },
+      actor,
+    )
+    assert.equal(repositories[0]?.fullName, 'org/repo')
+    assert.equal(saved.model, null)
+    assert.deepEqual(
+      seen.map(({ method, url }) => [method, url]),
+      [
+        ['GET', '/api/repository-models'],
+        ['PUT', '/api/repository-models'],
+      ],
+    )
+    assert.deepEqual(seen[1]?.body, {
+      installationId: 1,
+      repositoryId: 42,
+      model: null,
+    })
   })
 })

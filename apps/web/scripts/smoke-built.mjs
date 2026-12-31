@@ -142,6 +142,28 @@ const reviewer = createHttpServer((request, response) => {
         source: 'fallback',
       })
     }
+    if (url === '/api/repository-models' && request.method === 'GET') {
+      return send({
+        repositories: [
+          {
+            installationId: 1,
+            repositoryId: 42,
+            fullName: 'demo-org/sample',
+            model: null,
+          },
+        ],
+      })
+    }
+    if (url === '/api/repository-models' && request.method === 'PUT') {
+      return send({
+        repository: {
+          installationId: 1,
+          repositoryId: 42,
+          fullName: 'demo-org/sample',
+          model: JSON.parse(rawBody).model,
+        },
+      })
+    }
     if (url === '/api/demo/simulate') {
       return send({ status: 'queued', runId: 'run-1' })
     }
@@ -257,6 +279,8 @@ function uploadedServerFnIds() {
   }
   return {
     getOverview: idFor('getOverview'),
+    getRepositoryModels: idFor('getRepositoryModels'),
+    saveRepositoryModel: idFor('saveRepositoryModel'),
     retryRun: idFor('retryRun'),
   }
 }
@@ -428,16 +452,53 @@ try {
   )
   assert.equal(overviewRequest.headers['x-randbemerkung-actor-role'], 'admin')
 
-  const retryFn = await fetch(`${base}/_serverFn/${ids.retryRun}`, {
-    method: 'POST',
-    headers: {
-      ...headers,
-      origin: appOrigin,
-      'content-type': 'application/json',
-      'x-tsr-serverfn': 'true',
-    },
-    body: JSON.stringify(toJSON({ data: { id: 'run-1' } })),
-  })
+  const repositoryModelsFn = await fetch(
+    `${base}/_serverFn/${ids.getRepositoryModels}`,
+    { headers },
+  )
+  const repositoryModelsBody = await repositoryModelsFn.text()
+  assert.equal(repositoryModelsFn.status, 200, repositoryModelsBody)
+  assert.match(repositoryModelsBody, /demo-org\/sample/)
+  const repositoryModelsRequest = reviewerRequests.findLast(
+    (request) => request.url === '/api/repository-models',
+  )
+  assert.equal(repositoryModelsRequest?.method, 'GET')
+  assert.equal(
+    repositoryModelsRequest?.headers['x-randbemerkung-actor-role'],
+    'admin',
+  )
+
+  const postServerFn = (origin, id, data) =>
+    fetch(`${origin}/_serverFn/${id}`, {
+      method: 'POST',
+      headers: {
+        ...headers,
+        origin: appOrigin,
+        'content-type': 'application/json',
+        'x-tsr-serverfn': 'true',
+      },
+      body: JSON.stringify(toJSON({ data })),
+    })
+  const modelInput = { installationId: 1, repositoryId: 42, model: 'model-a' }
+  const saveRepositoryModelFn = await postServerFn(
+    base,
+    ids.saveRepositoryModel,
+    modelInput,
+  )
+  const saveRepositoryModelBody = await saveRepositoryModelFn.text()
+  assert.equal(saveRepositoryModelFn.status, 200, saveRepositoryModelBody)
+  assert.match(saveRepositoryModelBody, /model-a/)
+  const saveRepositoryModelRequest = reviewerRequests.findLast(
+    (request) =>
+      request.url === '/api/repository-models' && request.method === 'PUT',
+  )
+  assert.deepEqual(saveRepositoryModelRequest?.body, modelInput)
+  assert.equal(
+    saveRepositoryModelRequest?.headers['x-randbemerkung-actor-role'],
+    'admin',
+  )
+
+  const retryFn = await postServerFn(base, ids.retryRun, { id: 'run-1' })
   const retryBody = await retryFn.text()
   assert.equal(retryFn.status, 200, retryBody)
   assert.match(retryBody, /run-1/)
@@ -477,22 +538,24 @@ try {
     { headers: { cookie, 'sec-fetch-site': 'same-origin' } },
   )
   assert.equal(readAfterRestart.status, 200)
-  const deniedMutation = await fetch(
-    `${secondBase}/_serverFn/${ids.retryRun}`,
-    {
-      method: 'POST',
-      headers: {
-        cookie,
-        'sec-fetch-site': 'same-origin',
-        origin: appOrigin,
-        'content-type': 'application/json',
-        'x-tsr-serverfn': 'true',
-      },
-      body: JSON.stringify(toJSON({ data: { id: 'run-1' } })),
-    },
-  )
+  const deniedMutation = await postServerFn(secondBase, ids.retryRun, {
+    id: 'run-1',
+  })
   assert.equal(deniedMutation.status, 403)
   assert.match(await deniedMutation.text(), /Admin role required/)
+  const deniedModelChange = await postServerFn(
+    secondBase,
+    ids.saveRepositoryModel,
+    { ...modelInput, model: null },
+  )
+  assert.equal(deniedModelChange.status, 403)
+  assert.equal(
+    reviewerRequests.filter(
+      (request) =>
+        request.url === '/api/repository-models' && request.method === 'PUT',
+    ).length,
+    1,
+  )
   await stopServer(second.child)
   console.log('PASS restart persistence, env role recheck and HTTP 403')
 

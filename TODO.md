@@ -61,7 +61,7 @@ The issue should only be closed once the live-verification items (especially **G
 - [x] **D3** Reuse the existing opencode→openai bridge, protected by an API key. — Default `bridge` route enforces Go IDs. Pinned CLI test verified the proxy request contract with a provider double. Live proxy test remains under D7.
 - [x] **D4** Models discoverable; default model switchable in the UI. — model catalog endpoint + Settings selector implemented; live catalog call needs a running bridge to verify.
 - [x] **D5** No free-tier dependency. Rate limits must fall back or fail loudly. — Pinned CLI tests proved both a 429 switch and 429 exhaustion with teardown. Reviewer tests verified stored model choice, failure check and no review on exhaustion.
-- [ ] **D6** Per-repo or per-purpose model profiles. — not implemented; single default model per settings.
+- [x] **D6** Per-repo or per-purpose model profiles. — Admins can pin or clear the review model per [repository and installation](docs/architecture.md#repository-model-selection). SQLite, reviewer and web tests cover renames, transfers, access checks and retries. Local demo in Chrome verified pinning, restart persistence and reset to the default. Live provider proof remains under D7.
 - [ ] **D7** Traffic routed through the own proxy to control cost. — The isolated worker has one per-run relay, operator-configured route and optional allowlist. Verify a live `bridge` review with the proxy's redacted usage record, matched session ID and spending controls.
 
 ## E. UI, config, deployment
@@ -118,7 +118,7 @@ The issue should only be closed once the live-verification items (especially **G
 6. [x] Wire `opencode-openai-bridge` / OpenCode Go model routing and add explicit 429/fallback handling (**D1–D3, D5, D7**). — [Routing modes](docs/agent-runner.md#model-routing), model catalog filters, named fallback and fail-closed paths tested locally. D7 still needs live proof.
 7. [x] Implement review-thread reconciliation on synchronize and same-head check updates. — SQLite retry and recovery tests, force-push and resolution fixtures, Octokit HTTP simulations and offline GitHub GraphQL schema validation pass. Verify the App viewer, live thread behavior and check transitions under step 5.
 8. [ ] Publish container images and deploy via Coolify (separate frontend resource, `WEB_IMAGE`).
-9. [ ] Decide remaining open items: doc-only PR policy, write access/push fixes, shared agent config, per-repo model profiles, webhook ingress choice, live Authentik OIDC/GitHub OAuth proof and auth follow-ups, white-label scope.
+9. [ ] Decide remaining open items: doc-only PR policy, write access/push fixes, shared agent config, webhook ingress choice, live Authentik OIDC/GitHub OAuth proof and auth follow-ups, white-label scope.
 10. [ ] Evaluate review quality on real PRs and iterate on the prompt/agent setup against the CodeRabbit-class target.
 
 ## Post-v1 roadmap (agreed direction, not started)

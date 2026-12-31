@@ -62,7 +62,7 @@ Reviewer DB (`DATABASE_PATH`):
 | Table             | Purpose                                                                                                                                                             |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `installations`   | GitHub App installation ID, account login/type, lifecycle state (`active`, `suspended`, `deleted`) and `allowed` flag (default false)                               |
-| `repositories`    | Repositories seen in webhook payloads, linked to an installation                                                                                                    |
+| `repositories`    | GitHub repository ID, installation, last observed name and visibility, optional requested model (`NULL` inherits the default)                                         |
 | `review_runs`     | One row per review attempt: repo/PR metadata, trigger, head/base SHA, status, requested and effective models, verdict, summary, check/review IDs, error, timestamps |
 | `review_findings` | Findings per run: path, line/startLine, side, severity, body, and whether they were anchored inline                                                                 |
 | `settings`        | JSON-encoded `ReviewSettings` under key `review_settings`                                                                                                           |
@@ -118,8 +118,26 @@ queued ──▶ running ──▶ completed
    `ignored: installation_not_allowed` and creates no run.
 4. `evaluatePullRequestPolicy` accepts only `opened`, `synchronize`, `reopened`
    and `ready_for_review`, then skips drafts/forks/bots according to settings.
-5. A run is queued with the current settings' `defaultModel` and the route
-   enqueues it on `RunQueue`. The webhook responds `202` immediately.
+5. The reviewer stores the repository's pinned model or the current
+   `defaultModel` on the run. The route enqueues it on `RunQueue` and returns
+   `202`. Recovery and manual retries use the stored request, even if a
+   different model ultimately handled the original review.
+
+### Repository model selection
+
+The reviewer records the base repository on PR deliveries from allowed
+installations before applying trigger policy. A rename preserves the pin.
+Observing the same repository ID under a different installation clears it
+in the same SQLite upsert. A replacement repository with the old name has
+its own ID and starts on the default.
+
+The web app lets viewers read the list and admins change one pin at a time.
+The private reviewer API exposes `GET` and `PUT /api/repository-models`.
+Writes require both IDs and a model ID or explicit `null`. SQLite checks
+the current installation and its approval in the update. A blocked or
+inactive installation hides its repositories and prevents edits. Reapproval
+of the same installation restores access to its pins. Catalog availability
+doesn't affect stored choices. The runner enforces its own model policy.
 
 `POST /api/demo/simulate` is only registered in demo mode. It synthesizes a
 `PullRequestEvent` against the demo installation and uses the same ingestion
@@ -265,7 +283,7 @@ protection. The failure path records a published review ID when available.
 - The reviewer never treats web actor headers as authentication:
   `x-randbemerkung-actor-id` / `-email` / `-role` are optional metadata,
   validated by the reviewer (invalid/partial returns 400) and included in
-  structured audit logs for settings updates, installation allowlist changes,
+  structured audit logs for settings and repository model updates, installation allowlist changes,
   retries and demo simulation/ingestion. Reviewer `/api/*` stays
   bearer-token-only and private.
 - Secrets are validated at boot in production mode; missing App credentials,

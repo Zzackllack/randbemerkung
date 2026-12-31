@@ -1,4 +1,7 @@
-import { reviewSettingsSchema } from '@randbemerkung/core'
+import {
+  reviewSettingsSchema,
+  setRepositoryModelInputSchema,
+} from '@randbemerkung/core'
 import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
 import { requireAdmin, requireUser } from './auth-middleware'
@@ -79,6 +82,21 @@ export const getModels = createServerFn({ method: 'GET' })
   .handler(async ({ context }) => {
     const { fetchModels } = await import('./reviewer.server')
     return fetchModels(context.actor)
+  })
+
+export const getRepositoryModels = createServerFn({ method: 'GET' })
+  .middleware([requireUser])
+  .handler(async ({ context }) => {
+    const { fetchRepositoryModels } = await import('./reviewer.server')
+    return fetchRepositoryModels(context.actor)
+  })
+
+export const saveRepositoryModel = createServerFn({ method: 'POST' })
+  .middleware([requireAdmin])
+  .validator((input: unknown) => setRepositoryModelInputSchema.parse(input))
+  .handler(async ({ data, context }) => {
+    const { updateRepositoryModel } = await import('./reviewer.server')
+    return updateRepositoryModel(data, context.actor)
   })
 
 export const simulatePr = createServerFn({ method: 'POST' })

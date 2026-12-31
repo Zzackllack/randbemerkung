@@ -2,6 +2,7 @@ import { queryOptions } from '@tanstack/react-query'
 import {
   getModels,
   getOverview,
+  getRepositoryModels,
   getRun,
   getSettings,
   listInstallations,
@@ -54,4 +55,10 @@ export const modelsQueryOptions = () =>
   queryOptions({
     queryKey: ['models'],
     queryFn: () => getModels(),
+  })
+
+export const repositoryModelsQueryOptions = () =>
+  queryOptions({
+    queryKey: ['repository-models'],
+    queryFn: () => getRepositoryModels(),
   })

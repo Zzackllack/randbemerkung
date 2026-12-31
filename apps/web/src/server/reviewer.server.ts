@@ -9,12 +9,16 @@ import {
   modelCatalogSchema,
   type OverviewDto,
   overviewSchema,
+  type RepositoryModel,
   type ReviewRunDetailDto,
   type ReviewRunSummaryDto,
   type ReviewSettings,
+  repositoryModelEnvelopeSchema,
+  repositoryModelListSchema,
   retryRunEnvelopeSchema,
   reviewRunDetailSchema,
   reviewRunListSchema,
+  type SetRepositoryModelInput,
   type SimulatePrEnvelope,
   settingsEnvelopeSchema,
   simulatePrEnvelopeSchema,
@@ -183,6 +187,27 @@ export async function fetchModels(
   return modelCatalogSchema.parse(
     await reviewerRequest('/api/models', { actor }),
   )
+}
+
+export async function fetchRepositoryModels(
+  actor?: AuditActor,
+): Promise<RepositoryModel[]> {
+  return repositoryModelListSchema.parse(
+    await reviewerRequest('/api/repository-models', { actor }),
+  ).repositories
+}
+
+export async function updateRepositoryModel(
+  input: SetRepositoryModelInput,
+  actor?: AuditActor,
+): Promise<RepositoryModel> {
+  return repositoryModelEnvelopeSchema.parse(
+    await reviewerRequest('/api/repository-models', {
+      method: 'PUT',
+      body: input,
+      actor,
+    }),
+  ).repository
 }
 
 export async function simulatePullRequest(

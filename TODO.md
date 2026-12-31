@@ -9,6 +9,8 @@ Tracker for [Configs issue #172 — Self-hosted AI PR reviewer](https://github.c
 
 The issue should only be closed once the live-verification items (especially **G1**) are checked. This file tracks the repository state, not production proof.
 
+See also the [competitor research and feature roadmap](#competitor-research-and-feature-roadmap).
+
 ## Status at a glance
 
 - Scaffold, domain pipeline, fail-closed behaviour, dashboard, demo mode, SQLite store, GitHub App gateway client, agent-runner client and both compose stacks are in place.
@@ -136,6 +138,76 @@ These extend the reviewer beyond the issue #172 MVP. They are not implemented in
   - [x] **R8 — Durable operator history.** Migration 0005 and admin-only `/audit` cover settings saves, access and model changes, retries and manual simulations. SQLite tests cover rollback, restart and stable pagination. Built HTTP smoke verifies admin access and viewer denial, including direct server function calls. Local demo browser checks cover both services. See [operator history](docs/architecture.md#operator-history).
 - [ ] **R9 — Optional codebase indexing (evaluate after R5).** Mira-style repository index/dependency graph for large repositories, cached per installation/repo/commit SHA: start with a lightweight file/symbol map and search tool (for example tree-sitter/ctags/ripgrep output and a repo map in the prompt), optionally add embeddings later. Keep source/index data isolated per installation and fresh by head SHA; treat indexed content as untrusted. Do not build it before live review-quality data shows the full checkout + shell search is insufficient; CVE/OSV scans remain out of v1 scope (**F2**).
 - [ ] **R10 — Review eligibility policies and maintainer approval gate.** Let admins configure review eligibility (auto-review everyone, trusted authors only, approval-gated untrusted authors, or skip) globally and per repository/installation, separately from execution trust (R7). Unknown authors can receive one neutral, deduplicated PR comment/check state (`action_required`) saying review awaits maintainer approval; authorised maintainers (OWNER/MEMBER/COLLABORATOR or explicit trusted people/teams; not `CONTRIBUTOR` by default) approve via an explicit, audited action — GitHub command/label and a web UI approval button (R8/R3) — never fuzzy free text or emoji reactions as the primary gate. Bind approval to the PR head SHA/author, prevent self-approval, re-gate on new commits unless the author is promoted to trusted, update/remove the pending comment, and add the required `issues: write` permission/tests for PR comments and labels.
+
+## Competitor research and feature roadmap
+
+These IDs match the original comparison of CodeRabbit, Greptile, Macroscope,
+Qodo, Cursor Bugbot, GitHub Copilot and Graphite. Links document product
+features. They do not establish detection quality or availability on every
+plan. Use **R5** to measure quality and **G1** to verify GitHub behavior.
+The existing **R1–R10** work stays in scope.
+
+**P0** protects approval decisions. **P1** improves everyday reviews and
+agent workflows. **P2** expands analysis and controls costs. **P3** is
+longer-term work. An unchecked item records a candidate, not a release commitment.
+
+### Approval and operating limits
+
+- [ ] **CR01 · P0 · Approval preview.** Run the same policy on real PRs, record what would have been approved and withhold the approval. Compare predictions with subsequent decisions before enabling automation. [Macroscope](https://docs.macroscope.com/approvability)
+- [ ] **CR02 · P0 · Independent severity thresholds.** Let admins set separate thresholds for inline comments, requesting changes and failing checks, plus an inline comment limit. Keep all findings available and prevent an agent from approving a change with a blocking finding. [Macroscope](https://docs.macroscope.com/bug-detection-and-fixes), [Greptile](https://www.greptile.com/docs/code-review/controlling-nitpickiness)
+- [ ] **CR03 · P0 · Protected paths.** Require human approval for sensitive files, including changes to the approval policy itself. A review may still run. R10 separately decides who can initiate it. [Macroscope](https://docs.macroscope.com/approvability)
+- [ ] **CR04 · P0 · Coverage and evidence.** Report inspected and skipped files, reasons, commands, test outcomes and incomplete work from redacted runner evidence. Distinguish files present in the checkout from files actually inspected. [Macroscope](https://docs.macroscope.com/check-run-agents/configuration)
+- [ ] **CR05 · P2 · Review triggers and exclusions.** Extend A11 with branch, label, path, generated-file and size filters, CI prerequisites, authorized pause/resume and manual full or incremental review. Explain each skip. [CodeRabbit](https://docs.coderabbit.ai/guides/commands), [Greptile](https://www.greptile.com/docs/code-review/controlling-nitpickiness)
+- [ ] **CR06 · P2 · Spending limits.** Extend D7 with token and cost accounting by model, run, PR and repository. Support run-count caps, monthly budgets and alerts. Never approve after a budget interrupts a review. [Macroscope](https://docs.macroscope.com/spend-limits)
+
+### Review context
+
+- [ ] **CR07 · P1 · Requirements verification.** Read the PR description and linked GitHub issues. Map each requirement to evidence, missing behavior or unresolved questions. Treat external text as untrusted. Consider Jira and Linear later. [CodeRabbit](https://docs.coderabbit.ai/issues/pr-validation), [Qodo](https://docs.qodo.ai/integrations/ticketing-integrations)
+- [ ] **CR08 · P1 · Project review standards.** Apply versioned repository and directory rules from an approved base revision or administrator configuration. Show which rules applied. PR authors cannot change their own policy. [CodeRabbit](https://docs.coderabbit.ai/knowledge-base/code-guidelines), [Greptile](https://www.greptile.com/docs/code-review/custom-standards)
+- [ ] **CR09 · P2 · Cross-repository impact.** Model explicit links between services, SDKs and deployment repositories. Check dependent contracts using separately authorized read-only context and record the revisions used. [Greptile](https://www.greptile.com/docs/code-review/cross-repo-context), [Qodo](https://docs.qodo.ai/code-review/comment-anatomy)
+- [ ] **CR10 · P3 · Related changes and PR history.** Retrieve related issues, earlier fixes, discussions and overlapping open work. Cite the history behind a finding. Keep retrieval separate from approved R4 memories. [CodeRabbit](https://docs.coderabbit.ai/pr-reviews/walkthroughs), [Qodo](https://docs.qodo.ai/core-concepts/pr-history)
+- [ ] **CR11 · P2 · Threat models.** Record each repository's assets and trust boundaries. Check relevant changes against the model and track outstanding security findings separately from dependency scans. [Greptile](https://www.greptile.com/docs/security-review/overview)
+
+### Analysis and verification
+
+- [ ] **CR12 · P1 · Incremental reviews.** Compare against the last successfully reviewed SHA, recheck outstanding findings and fall back to a full review after ambiguous history or broad changes. Require sufficient coverage for approval. [CodeRabbit](https://docs.coderabbit.ai/guides/code-review-overview), [Qodo](https://docs.qodo.ai/code-review/optimize-review-focus-in-fix-loops)
+- [ ] **CR13 · P2 · Adaptive review depth.** Select effort, tools and model from change risk, size and complexity. Record reasons, respect budgets and allow an operator override. [Greptile](https://www.greptile.com/docs/code-review/review-tiers)
+- [ ] **CR14 · P2 · Specialist reviewers and a judge.** Evaluate independent correctness, security, architecture, test and requirements reviews. Deduplicate and verify evidence before applying backend policy. Benchmark quality, latency and cost under R5. [Qodo](https://docs.qodo.ai/code-review)
+- [ ] **CR15 · P2 · Custom review checks.** Let maintainers define named checks with their own trusted instructions, path filters, tool permissions, model, prerequisites, budget and blocking behavior. Publish separate GitHub checks. [Macroscope](https://docs.macroscope.com/check-run-agents)
+- [ ] **CR16 · P1 · CI failure analysis.** Read selected, sanitized job logs for the current SHA, distinguish base failures where possible and link relevant failures to changed lines with suggested repairs. [CodeRabbit](https://docs.coderabbit.ai/pr-reviews/cicd-pipeline-analysis)
+- [ ] **CR17 · P2 · Integrated static analysis.** Detect project tooling, run supported compilers, linters and scanners in isolation and consolidate new diagnostics against a base revision. Report unavailable tools. [CodeRabbit](https://docs.coderabbit.ai/tools)
+- [ ] **CR18 · P3 · Recorded runtime validation.** Start disposable applications with fixture data, execute repeatable user journeys, and attach redacted evidence. Distinguish test failures from setup blockers and limit artifact retention. Keep this optional environment separate from R6. [Greptile TREX](https://www.greptile.com/docs/trex/custom-flows), [results](https://www.greptile.com/docs/trex/results)
+
+### Agent workflows and feedback
+
+- [ ] **CR19 · P1 · Pre-PR review CLI.** Submit staged, uncommitted or branch diffs against a known base to the isolated runner. Return human or JSON output and associate findings with a later PR. Never execute a review agent on the developer host. [CodeRabbit](https://docs.coderabbit.ai/cli), [Qodo](https://docs.qodo.ai/agentic-toolbox/run-local-code-reviews-with-mcp)
+- [ ] **CR20 · P1 · MCP server for coding agents.** Expose scoped review requests, status, unresolved findings, history and fix verification to clients. Keep self-approval and unauthorized dismissal unavailable. R2 covers tools used in the opposite direction. [Greptile](https://www.greptile.com/docs/mcp/overview)
+- [ ] **CR21 · P1 · Applicable suggestions.** Offer validated GitHub suggestions, patches, regression tests and an agent handoff for outstanding findings. A separate authorized actor applies changes under B8. [GitHub Copilot](https://docs.github.com/en/copilot/concepts/agent-capabilities/agent-powered-workflows-and-operations/code-review), [Cursor](https://cursor.com/bugbot)
+- [ ] **CR22 · P1 · Finding outcomes.** Distinguish verified fixes, unverified fixes, false positives, accepted risks, intentional behavior, deferrals, duplicates and obsolete findings. Record actor, reason and commit for R3–R5. [Qodo](https://docs.qodo.ai/code-review/dismiss-a-finding)
+- [ ] **CR23 · P2 · Quality analytics.** Track verified fixes, false positives, escaped defects, repeat findings, coverage, latency, resolution time and cost by model, repository and coding agent. Keep positive reactions separate from verified fixes. [Greptile](https://www.greptile.com/docs/account/analytics), [CodeRabbit](https://docs.coderabbit.ai/api/guides/metrics-and-usage)
+- [ ] **CR24 · P3 · Suggested rules.** Turn recurring review feedback into candidate rules with supporting examples. Require explicit approval to promote, edit or reject proposals under R4. [Cursor Bugbot](https://cursor.com/changelog/04-08-26), [Qodo](https://docs.qodo.ai/governance/rule-enforcement/rule-miner)
+
+### Review experience and collaboration
+
+- [ ] **CR25 · P3 · PR walkthroughs.** Group related files and show behavior changes, diagrams, migrations, manual tests, release notes and expected review effort. Keep small PRs concise. [CodeRabbit](https://docs.coderabbit.ai/pr-reviews/walkthroughs), [Greptile](https://www.greptile.com/docs/code-review/first-pr-review)
+- [ ] **CR26 · P3 · Merge risk.** Explain affected systems, possible damage, complexity and recovery effort separately from correctness and review confidence. Use evidence to guide depth and human escalation. [Qodo](https://docs.qodo.ai/code-review/assess-pull-request-merge-risk)
+- [ ] **CR27 · P3 · Reviewer routing.** Suggest labels and reviewers using ownership and history. Allow opt-in assignments and notifications for sensitive areas with explicit permissions. [Graphite](https://graphite.com/docs/automations), [CodeRabbit](https://docs.coderabbit.ai/pr-reviews/walkthroughs)
+- [ ] **CR28 · P3 · Stacked PRs.** Show parent and child relationships, isolate the current diff and identify dependent PRs needing a fresh review after parent changes. [Graphite](https://graphite.com/docs/pr-page-overview), [Macroscope](https://docs.macroscope.com/check-run-agents/configuration)
+- [ ] **CR29 · P3 · Other Git hosts.** Evaluate additional gateways on demand for GitHub Enterprise Server, GitLab, Bitbucket, Azure DevOps, Gitea or Perforce. Preserve identity, access, review and check semantics. [Greptile](https://www.greptile.com/docs/integrations/code-providers), [CodeRabbit](https://docs.coderabbit.ai/finishing-touches)
+
+### Deferred research
+
+These ideas are recorded for completeness. They do not supersede B8, F1 or
+F2 and are outside the implementation queue.
+
+- **CD01** [Automatic fix pushes](https://cursor.com/changelog/02-26-26) would require a separate write-capable actor.
+- **CD02** [Generated test commits](https://docs.coderabbit.ai/finishing-touches) can start as suggested tests under CR21.
+- **CD03** [Merge conflict resolution](https://docs.coderabbit.ai/finishing-touches) belongs with the implementation agent.
+- **CD04** [Issue-to-PR implementation](https://docs.coderabbit.ai/code) remains outside v1.
+- **CD05** [Continuous repository security scans](https://docs.coderabbit.ai/security/attack-surface) are separate from reviewing changes.
+- **CD06** [Automatically maintained codebase documentation](https://www.greptile.com/knowledge-base) can be reconsidered after R5 and R9.
+- **CD07** [Slack reports](https://docs.macroscope.com/slack-subscriptions) remain outside v1.
+- **CD08** [Developer rankings](https://docs.macroscope.com/api-reference/endpoint/list-contributor-statistics) have lower priority than measuring review quality.
 
 ## Done in this scaffold (reference)
 

@@ -139,3 +139,27 @@ it('revokes on runner failure and refuses to publish after unexpected revocation
     assert.equal(calls.filter((call) => call.method === 'DELETE').length, 2)
   }
 })
+
+it('revokes an overprivileged publication grant and never caches it', async () => {
+  for (const extra of ['contents', 'workflows', 'issues']) {
+    const permissions: Record<string, string> = {
+      pull_requests: 'write',
+      checks: 'write',
+      [extra]: 'write',
+    }
+    const { credentials, calls } = fixture({ permissions })
+    await assert.rejects(credentials.client(42, 'acme/widgets'), /scope/)
+    assert.equal(calls[1]?.path, '/installation/token')
+    assert.equal(calls[1]?.method, 'DELETE')
+    assert.equal(calls[1]?.actor, 'ghs_fixture_1')
+
+    delete permissions[extra]
+    const client = await credentials.client(42, 'acme/widgets')
+    assert.equal(await credentials.client(42, 'acme/widgets'), client)
+    assert.equal(calls.length, 3)
+    assert.deepEqual(calls[2]?.body, {
+      repositories: ['widgets'],
+      permissions: { pull_requests: 'write', checks: 'write' },
+    })
+  }
+})

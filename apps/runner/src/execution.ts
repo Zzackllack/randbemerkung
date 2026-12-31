@@ -4,8 +4,9 @@ import type { AgentRunInput, ReviewResult } from '@randbemerkung/core'
 import type { ExecuteReview } from './app'
 import { checkout } from './checkout'
 import { type Command, runCommand } from './command'
+
 export interface Job {
-  input: AgentRunInput
+  input: Pick<AgentRunInput, 'runId' | 'model' | 'instructions'>
   workspace: string
   command: Command
   signal: AbortSignal
@@ -25,7 +26,15 @@ export function createExecutor(
     try {
       await checkout(input, workspace, signal, command)
       signal.throwIfAborted()
-      return await worker({ input, workspace, signal, command, onModel })
+      // A type-only projection would still pass the checkout credential at runtime.
+      const { runId, model, instructions } = input
+      return await worker({
+        input: { runId, model, instructions },
+        workspace,
+        signal,
+        command,
+        onModel,
+      })
     } finally {
       await rm(workspace, { recursive: true, force: true, maxRetries: 3 })
     }

@@ -108,6 +108,10 @@ Key behaviours:
   repository-scoped review client (pull requests/checks write) and a per-run
   single-repository checkout token (contents read) that is revoked after the
   agent finishes. No personal `gh` login is used.
+- **[Review-only access](docs/agent-runner.md#review-only-policy).** The
+  reviewer suggests fixes in findings and never pushes commits. Tests can
+  write build output in a disposable checkout. Git metadata and the prepared
+  diff are mounted read-only.
 - **Allowlist by default.** New installations are stored as blocked; reviews
   only start after you approve them under **Installations**. Suspending or
   uninstalling the App aborts active reviews and clears cached credentials;
@@ -321,8 +325,7 @@ Implemented scaffold scope:
 - Both compose stacks and Dockerfiles; demo mode with seeded runs.
 
 Still open (from #172): public ingress choice (tunnel vs relay), live Sysbox
-and model-routing verification, whether the agent may push fixes
-(currently review-only), slash commands, live Authentik OIDC verification on a
+and model-routing verification, slash commands, live Authentik OIDC verification on a
 real deployment, evaluation of review quality on real PRs, and whether to
 persist a durable job queue when scaling beyond one worker. Post-v1 roadmap:
 native OpenCode provider integration instead of the mandatory OpenAI-compatible

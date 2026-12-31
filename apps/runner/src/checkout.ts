@@ -38,6 +38,7 @@ export async function checkout(
       `credential.helper=${credentialHelper}`,
       'fetch',
       '--no-tags',
+      '--no-write-fetch-head',
       '--no-recurse-submodules',
       '--no-auto-maintenance',
       input.repository.cloneUrl,

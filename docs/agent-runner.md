@@ -15,7 +15,7 @@ flowchart LR
     B[Bridge] -->|temporary Git helper| G[Fetch exact commits]
     G --> D[Checkout + PR diff]
     B -->|internal Docker daemon| W
-    D -->|only bind mount| W[Disposable agent-container worker]
+    D -->|worktree, protected Git metadata and diff| W[Disposable agent-container worker]
     W -->|temporary bearer| M[Per-run model relay]
     W -->|OpenCode JSON events| B
   end
@@ -29,15 +29,15 @@ flowchart LR
    GitHub HTTPS URL. The [credential helper](https://git-scm.com/docs/gitcredentials)
    reads the single-repository `contents: read` checkout token from the fetch
    environment. The reviewer revokes that token after the run or on failure.
-   Git prompts, global
-   config, redirects, templates and recursive submodules are disabled. The
-   checkout has no configured remote. The bridge verifies detached HEAD and
+   Git prompts, global config, redirects, templates and recursive submodules
+   are disabled. The checkout has no configured remote or `FETCH_HEAD` file.
+   The bridge verifies detached HEAD and
    writes `git diff base...head` to `/workspace/change.patch` beside the
    repository. Three dots exclude unrelated changes on the base branch.
 3. The workspace's [internal Docker daemon](https://github.com/Zzackllack/agent-container/blob/main/docs/sysbox.md)
    creates a worker from the same cached image. It runs as UID 1000 with a
    read-only root, no capabilities, no privilege escalation and private tmpfs
-   home and scratch directories. The sole bind mount is the current run.
+   home and scratch directories. Only files from this run are bind-mounted.
    The worker has **no Docker socket**, checkout token, bridge secret,
    operator home, SSH agent, GitHub CLI login or personal MCP config.
    Each job gets an [internal Docker network](https://docs.docker.com/reference/cli/docker/network/create/#internal).
@@ -67,6 +67,30 @@ Sysbox shares the host kernel. Use a dedicated machine or VM and restrict
 outbound access to trusted model, dependency and documentation endpoints.
 Untrusted tests can read the entire checkout and contact any reachable host.
 Keep fork reviews off unless the deployment can safely handle this.
+
+## Review-only policy
+
+The PR author applies fixes. The agent can propose them in findings. A request
+to enable pushing or a review result with a commit instruction in an extra
+field fails validation. The reviewer publishes reviews and checks with a
+separate App grant. Neither grant allows writing repository contents.
+
+After checkout, the bridge passes only the run ID, model and instructions
+from the request to the worker launcher. Docker mounts three paths.
+
+| Worker path               | Access     | Purpose                                                    |
+| ------------------------- | ---------- | ---------------------------------------------------------- |
+| `/workspace/repo`         | Read/write | Disposable working tree for builds and tests               |
+| `/workspace/repo/.git`    | Read-only  | Protect the detached HEAD, index, config, refs and objects |
+| `/workspace/change.patch` | Read-only  | Preserve the original merge-base diff throughout the run   |
+
+Git can inspect local history and status. The worker disables transports by
+default with an empty `GIT_ALLOW_PROTOCOL` and avoids optional index writes
+with `GIT_OPTIONAL_LOCKS=0`. OpenCode also denies direct commit and push
+commands. Shell code can override environment settings and change working
+files, so these command rules only prevent mistakes. The worker has no GitHub
+credentials. The bridge discards the working tree and never publishes files
+from it.
 
 ## Deployment
 
@@ -205,8 +229,9 @@ server backed by `git http-backend`. A divergent fixture proves that the
 credential helper works, that the exact head is checked out, that the diff
 excludes base-only changes and that a rejected token stops before execution.
 
-On a Linux development container with UID 1000, Docker Engine on
-`/var/run/docker.sock` and Compose, run the opt-in integration test.
+Run the opt-in integration test on Linux as UID 1000 or on Docker Desktop
+for Mac. It needs a local daemon on `/var/run/docker.sock`, the Docker CLI
+and Compose.
 
 ```sh
 pnpm --filter @randbemerkung/runner test:container
@@ -215,9 +240,11 @@ pnpm --filter @randbemerkung/runner test:container
 It renders the Compose project with dummy credentials, builds a networkless
 Node **test double** for OpenCode and runs the HTTP client, bridge, Git and
 Docker CLI end to end. The fixture checks its mount layout, effective user,
-environment, argv, stdin and Git metadata. It tests success, nonzero exit
-after valid-looking events and forced timeout. The image tag, workers and
-run directories are removed. The production binary has no fixture switch.
+environment, argv, stdin and Git metadata. It writes a build artifact and
+checks that writes to Git metadata and the diff fail with `EROFS`. It tests
+success, nonzero exit after valid-looking events and forced timeout. The
+image tag, workers and run directories are removed. The production binary
+has no fixture switch.
 
 ### Pinned CLI smoke test
 

@@ -47,8 +47,10 @@ requirements source is [Configs issue #172](https://github.com/Zzackllack/Config
   GitHub App registration. Changing the dashboard name leaves the GitHub
   App and required check names alone. The check name comes from reviewer
   settings, with `REVIEW_CHECK_NAME` defaulting to `Randbemerkung`.
-- **Review scope:** review-only; the agent is instructed not to push. Write
-  access / fix commits remain an open decision.
+- **[Review-only access](agent-runner.md#review-only-policy) (B8).** The PR
+  author decides which fixes to apply. The reviewer proposes them in findings
+  and never pushes commits. That keeps the verdict tied to the reviewed head
+  and lets untrusted tests run without a repository write credential.
 - **Deduplication** compares the latest head for each installation, repo and
   PR. A repeated delivery after failure or a force-push back to an earlier
   commit can run again. See [thread matching and recovery](architecture.md#re-reviews-and-force-pushes)
@@ -150,15 +152,13 @@ From the original issue, left open or requiring a later decision:
    Actions trigger was not chosen because A2 requires webhooks).
 2. Verifying the bridge on Sysbox with the published image digest.
 3. Providing trusted review-only MCP tools without personal credentials.
-4. Whether the agent may ever push fixes; current implementation is
-   review-only.
-5. Live IdP verification details: Authentik OIDC and GitHub OAuth browser
+4. Live IdP verification details: Authentik OIDC and GitHub OAuth browser
    proof on a real deployment (implementation is covered by tests and a mock-IdP
    flow). Optional passkeys and user-scoped memory remain
    open (R8/R4). Local admin login is implemented as a CLI-bootstrapped fallback
    (`AUTH_LOCAL_ADMIN_ENABLED` plus `AUTH_ADMIN_EMAILS`).
-6. Slash commands and manual trigger UI beyond Retry; out of MVP scope.
-7. Review quality evaluation on real PRs against CodeRabbit / Macroscope /
+5. Slash commands and manual trigger UI beyond Retry; out of MVP scope.
+6. Review quality evaluation on real PRs against CodeRabbit / Macroscope /
    Greptile class expectations.
-8. Live proof that a required GitHub check transitions back to `in_progress`
+7. Live proof that a required GitHub check transitions back to `in_progress`
    on a same-head retry and that the final verdict blocks or permits merging.

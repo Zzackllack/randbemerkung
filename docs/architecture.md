@@ -252,7 +252,9 @@ before disabling documentation reviews so it understands `skipped` runs.
    2-minute margin). Each agent run gets a fresh single-repository
    `contents: read` token requested by repository ID; the returned grant is
    validated before execution and revoked after the run or on failure. A
-   failed revocation fails the review before publishing.
+   failed revocation fails the review before publishing. Neither grant permits
+   pushing commits. The [review-only worker](agent-runner.md#review-only-policy)
+   receives neither token.
 3. Build the reviewer prompt (`packages/agent/src/prompt.ts`) and call the
    `AgentRunner` with repository/PR metadata, checkout token, model, timeout,
    prompt and cancellation signal. Installation revocation or suspension

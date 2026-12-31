@@ -61,6 +61,8 @@ it('rejects arbitrary fetch URLs, git options, unsafe IDs and unreasonable timeo
   const { post } = setup(async () => result)
   for (const value of [
     { runId: '../../personal' },
+    { allowPush: true },
+    { repository: { ...input.repository, pushUrl: input.repository.cloneUrl } },
     { model: '--dangerous-flag' },
     { model: 'x\n-y' },
     { timeoutMs: 0 },

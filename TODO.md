@@ -40,7 +40,7 @@ The issue should only be closed once the live-verification items (especially **G
 - [x] **B5** Branding: `ZLB-Review`, custom avatar, configurable badge colour. — [Branding editor](README.md#reviewer-branding) with a preset, image upload, color picker, sign-in preview, PNG export and admin change history. Local browser checks cover save, upload, download, mobile layout and reset. Built HTTP tests cover persistence and viewer denial. Applying the profile to a real GitHub App remains in step 3.
 - [x] **B6** Never inherits the personal `gh` login; both identities coexist. — no `gh` login reads; installation tokens only. Runtime bridge must preserve this.
 - [ ] **B7** Least-privilege scopes: PR write, contents read, issues write. — code requests separate repository-scoped review (PR/checks write) and single-repo checkout (`contents: read`) tokens and validates/revokes grants; the real GitHub App and its scopes have not been created/verified yet.
-- [ ] **B8** Decide review-only vs. may push fix commits. — scaffold defaults to review-only (agent instructed not to push); decision remains open.
+- [x] **B8** Decide review-only vs. may push fix commits. — [Review-only](docs/agent-runner.md#review-only-policy). Fixes go in findings. Grant tests reject contents write, and the Docker fixture verifies writable build output alongside read-only Git metadata and diff. Live App and Sysbox checks remain separate.
 
 ## C. Agent runtime
 
@@ -118,7 +118,7 @@ The issue should only be closed once the live-verification items (especially **G
 6. [x] Wire `opencode-openai-bridge` / OpenCode Go model routing and add explicit 429/fallback handling (**D1–D3, D5, D7**). — [Routing modes](docs/agent-runner.md#model-routing), model catalog filters, named fallback and fail-closed paths tested locally. D7 still needs live proof.
 7. [x] Implement review-thread reconciliation on synchronize and same-head check updates. — SQLite retry and recovery tests, force-push and resolution fixtures, Octokit HTTP simulations and offline GitHub GraphQL schema validation pass. Verify the App viewer, live thread behavior and check transitions under step 5.
 8. [ ] Publish container images and deploy via Coolify (separate frontend resource, `WEB_IMAGE`).
-9. [ ] Decide remaining open items: write access/push fixes, shared agent config, webhook ingress choice, live Authentik OIDC/GitHub OAuth proof and auth follow-ups.
+9. [ ] Decide remaining open items: shared agent config, webhook ingress choice, live Authentik OIDC/GitHub OAuth proof and auth follow-ups.
 10. [ ] Evaluate review quality on real PRs and iterate on the prompt/agent setup against the CodeRabbit-class target.
 
 ## Post-v1 roadmap (agreed direction, not started)

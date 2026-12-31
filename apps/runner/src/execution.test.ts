@@ -88,7 +88,20 @@ it('separates checkout credentials from the per-run worker and cleans up', async
         '--model',
         'review/selected',
       ])
-      assert.equal(args.filter((x) => x === '--mount').length, 1)
+      const workspace = [...workspaces].find((path) =>
+        args.includes(`type=bind,src=${path}/repo,dst=/workspace/repo`),
+      )
+      assert.ok(workspace)
+      assert.deepEqual(
+        args.flatMap((arg, i) => (arg === '--mount' ? [args[i + 1]] : [])),
+        [
+          `type=bind,src=${workspace}/repo,dst=/workspace/repo`,
+          `type=bind,src=${workspace}/repo/.git,dst=/workspace/repo/.git,readonly`,
+          `type=bind,src=${workspace}/change.patch,dst=/workspace/change.patch,readonly`,
+        ],
+      )
+      assert.ok(args.includes('GIT_ALLOW_PROTOCOL='))
+      assert.ok(args.includes('GIT_OPTIONAL_LOCKS=0'))
     } else if (args[0] === 'start') {
       assert.match(options.stdin ?? '', /Review the complete diff/)
       assert.match(options.stdin ?? '', /change\.patch/)
@@ -96,6 +109,25 @@ it('separates checkout credentials from the per-run worker and cleans up', async
       assert.deepEqual(args.slice(0, 3), ['rm', '--force', '--volumes'])
     }
   }
+})
+
+it('hands only the prompt, model and run ID to the worker after checkout', async (t) => {
+  const root = await workspaceRoot(t)
+  const execute = createExecutor(
+    async (job) => {
+      assert.deepEqual(job.input, {
+        runId: input.runId,
+        model: input.model,
+        instructions: input.instructions,
+      })
+      assert.ok(!JSON.stringify(job).includes(input.installationToken))
+      return result
+    },
+    root,
+    async (_file, args) =>
+      args[0] === 'rev-parse' ? input.pullRequest.headSha : '',
+  )
+  assert.deepEqual(await execute(input, new AbortController().signal), result)
 })
 
 it('removes partial checkouts and kills the container even after cancellation', async (t) => {

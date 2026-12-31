@@ -360,7 +360,7 @@
           <div class="nested">
             <b>Git checkout (temp)</b>
             For each run, the bridge fetches the exact base + head commits using a temporary credential helper,
-            writes <code>change.patch</code>, then hands only that run folder to the worker as a bind mount.
+            writes <code>change.patch</code>, then mounts the checkout and diff in the worker.
           </div>
         </div>
 
@@ -379,7 +379,8 @@
             <span>OpenCode CLI + shell tools</span>
             <span>read-only root filesystem</span>
             <span>tmpfs <code>/home/agent</code> + <code>/tmp</code></span>
-            <span>only bind mount: this run's <code>/workspace</code></span>
+            <span>writable working tree</span>
+            <span>read-only <code>.git</code> and <code>change.patch</code></span>
             <span>UID 1000</span>
             <span>cap-drop ALL · no-new-privileges</span>
             <span>4 GiB RAM · 2 CPU · 512 pids</span>
@@ -445,7 +446,7 @@
         <div class="step">
           <div class="num">5</div><div class="during runner">Runner (Sysbox)</div>
           <p>Creates a fresh <b>internal</b> Docker network (no internet route), starts the per-run model relay on its
-            gateway, then creates the ephemeral worker container with only the run workspace bind-mounted.</p>
+            gateway, then creates the ephemeral worker with only this run's checkout and diff mounted.</p>
         </div>
         <div class="step">
           <div class="num">6</div><div class="during worker">Worker (ephemeral)</div>
@@ -530,7 +531,7 @@
       <div class="callout">
         <h3>Inner layer: plain Docker worker</h3>
         <p>Created by that inner daemon per review. It doesn't need its own Docker daemon or Sysbox — it just runs
-          OpenCode + shell tools in a read-only, network-isolated container and disappears afterwards. A second Sysbox
+          OpenCode + shell tools with a read-only root filesystem and a writable, disposable working tree. A second Sysbox
           layer inside here would add complexity for little benefit right now.</p>
       </div>
     </div>

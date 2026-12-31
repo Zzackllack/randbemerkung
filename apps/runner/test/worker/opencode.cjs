@@ -23,6 +23,10 @@ async function main() {
   assert.equal(process.cwd(), '/workspace/repo')
   assert.equal(process.getuid(), 1000)
   assert.equal(process.env.OPENCODE_DISABLE_PROJECT_CONFIG, 'true')
+  assert.equal(process.env.GIT_ALLOW_PROTOCOL, '')
+  assert.equal(process.env.GIT_OPTIONAL_LOCKS, '0')
+  assert.equal(process.env.GIT_CONFIG_GLOBAL, '/dev/null')
+  assert.equal(process.env.GIT_CONFIG_NOSYSTEM, '1')
   assert.equal(existsSync('/var/run/docker.sock'), false)
   assert.equal(existsSync('/opt/randbemerkung/index.mjs'), false)
   assert.deepEqual(readdirSync('/home/agent'), [])
@@ -30,7 +34,22 @@ async function main() {
   assert.throws(() => writeFileSync('/etc/runner-probe', 'fail'))
   writeFileSync('/home/agent/test', 'private')
   writeFileSync('/tmp/test', 'private')
+  // Probe the actual mounts with the same UID that can write build output.
+  // Opening existing files for append avoids changing them if isolation regresses.
   writeFileSync('test-file', 'allowed')
+  for (const path of [
+    '.git/HEAD',
+    '.git/config',
+    '.git/index',
+    '.git/refs/heads/probe',
+    '../change.patch',
+  ]) {
+    assert.throws(() => writeFileSync(path, '', { flag: 'a' }), {
+      code: 'EROFS',
+    })
+  }
+  assert.equal(existsSync('.git/FETCH_HEAD'), false)
+  assert.doesNotMatch(readFileSync('.git/config', 'utf8'), /credential|remote/i)
   assert.equal(readFileSync('session.ts', 'utf8'), 'new code\n')
   assert.equal(existsSync('base-only.ts'), false)
   const diff = readFileSync('../change.patch', 'utf8')
@@ -42,7 +61,6 @@ async function main() {
     prompt,
     readFileSync('/proc/1/environ', 'utf8'),
     readFileSync('.git/config', 'utf8'),
-    readFileSync('.git/FETCH_HEAD', 'utf8'),
   ]
   assert.doesNotMatch(
     exposed.join(' '),

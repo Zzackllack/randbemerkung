@@ -894,6 +894,21 @@ describe('ReviewService processing', () => {
     assert.equal(github.checks.at(-1)?.conclusion, 'failure')
   })
 
+  it('fails the check without publishing an approval that requests a commit', async (t) => {
+    const { service, github } = createTestContext(t, () => ({
+      verdict: 'approve',
+      summary: 'Apply the fix.',
+      findings: [],
+      commit: { message: 'Apply the fix' },
+    }))
+    await allowInstallation(service)
+    const run = await push(service, 'unexpected-commit')
+    assert.equal(run?.status, 'failed')
+    assert.match(run?.error ?? '', /invalid or incomplete review/)
+    assert.equal(github.reviews.length, 0)
+    assert.equal(github.checks.at(-1)?.conclusion, 'failure')
+  })
+
   it('downgrades request_changes to a non-blocking comment when configured', async (t) => {
     const { service, github } = createTestContext(t, () => ({
       verdict: 'request_changes',

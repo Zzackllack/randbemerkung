@@ -28,6 +28,7 @@ it('rejects ambiguous, incomplete, failed and malformed reviews', () => {
     JSON.stringify(approval),
     transcript({ verdict: 'approve', summary: 'ok' }),
     transcript({ ...approval, verdict: 'ship' }),
+    transcript({ ...approval, commit: { message: 'Apply the fix' } }),
     transcript('wrapped'),
     valid.replace('"stop"', '"length"'),
     valid.replace('"stop"', '"tool-calls"'),

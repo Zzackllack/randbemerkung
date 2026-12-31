@@ -10,6 +10,16 @@ export interface Connection {
   token: string
 }
 
+// Local inspection should work without refreshing the read-only index.
+// The bridge alone fetches commits, before these defaults take effect.
+export const workerGitEnv = {
+  GIT_TERMINAL_PROMPT: '0',
+  GIT_OPTIONAL_LOCKS: '0',
+  GIT_CONFIG_GLOBAL: '/dev/null',
+  GIT_CONFIG_NOSYSTEM: '1',
+  GIT_ALLOW_PROTOCOL: '',
+}
+
 // OpenCode v2 provider config, injected into an empty home on every run.
 // Never interpolate repository or PR metadata into executable settings.
 function openCodeConfig(baseURL: string) {
@@ -33,6 +43,9 @@ function openCodeConfig(baseURL: string) {
     },
     permissions: [
       { action: 'shell', resource: '*', effect: 'allow' },
+      { action: 'shell', resource: 'git commit', effect: 'deny' },
+      { action: 'shell', resource: 'git commit *', effect: 'deny' },
+      { action: 'shell', resource: 'git push', effect: 'deny' },
       { action: 'shell', resource: 'git push *', effect: 'deny' },
       {
         action: 'external_directory',
@@ -74,8 +87,14 @@ export async function runWorker(
     '/home/agent:rw,nosuid,nodev,uid=1000,gid=1000,mode=0700,size=512m',
     '--tmpfs',
     '/tmp:rw,nosuid,nodev,mode=1777,size=512m',
+    // Builds may write beside sources. Protect the checkout's refs, index,
+    // hooks and config independently of shell or model permission rules.
     '--mount',
-    `type=bind,src=${workspace},dst=/workspace`,
+    `type=bind,src=${workspace}/repo,dst=/workspace/repo`,
+    '--mount',
+    `type=bind,src=${workspace}/repo/.git,dst=/workspace/repo/.git,readonly`,
+    '--mount',
+    `type=bind,src=${workspace}/change.patch,dst=/workspace/change.patch,readonly`,
     '--workdir',
     '/workspace/repo',
     '--env',
@@ -92,8 +111,10 @@ export async function runWorker(
     'OPENCODE_CONFIG_CONTENT',
     '--env',
     'REVIEW_MODEL_TOKEN',
-    '--env',
-    'GIT_TERMINAL_PROMPT=0',
+    ...Object.entries(workerGitEnv).flatMap(([key, value]) => [
+      '--env',
+      `${key}=${value}`,
+    ]),
     '--entrypoint',
     '/opt/opencode/opencode',
     image,

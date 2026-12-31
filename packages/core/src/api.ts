@@ -72,6 +72,42 @@ export const runtimeInfoSchema = z.object({
 })
 export type RuntimeInfo = z.infer<typeof runtimeInfoSchema>
 
+export const setupStatusSchema = z
+  .object({
+    mode: z.enum(['demo', 'production']),
+    installations: z.object({
+      active: z.number().int().nonnegative(),
+      allowed: z.number().int().nonnegative(),
+    }),
+    lastWebhook: z
+      .object({
+        event: z.enum(['ping', 'installation', 'pull_request']),
+        receivedAt: z.iso.datetime(),
+      })
+      .nullable(),
+  })
+  .superRefine((status, context) => {
+    if (status.installations.allowed > status.installations.active) {
+      context.addIssue({
+        code: 'custom',
+        path: ['installations', 'allowed'],
+        message: 'Allowed installations cannot exceed active installations',
+      })
+    }
+    if (
+      status.mode === 'demo' &&
+      (status.installations.active !== 0 ||
+        status.installations.allowed !== 0 ||
+        status.lastWebhook !== null)
+    ) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Demo mode cannot expose production setup evidence',
+      })
+    }
+  })
+export type SetupStatus = z.infer<typeof setupStatusSchema>
+
 export const overviewSchema = z.object({
   counts: runCountsSchema,
   installations: z.object({

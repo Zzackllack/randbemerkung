@@ -14,7 +14,8 @@ import type {
 
 export const DEMO_INSTALLATION_ID = 1
 export const DEMO_REPOSITORY_ID = 1001
-export const DEMO_REPOSITORY = 'demo-org/notes-app'
+export const DEMO_ACCOUNT = 'demo-org'
+export const DEMO_REPOSITORY = `${DEMO_ACCOUNT}/notes-app`
 
 export const DEMO_FILES: Array<{
   filename: string

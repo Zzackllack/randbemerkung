@@ -25,11 +25,13 @@ import {
   reviewResultSchema,
   reviewSettingsSchema,
   type SetRepositoryModelInput,
+  type SetupStatus,
 } from '@randbemerkung/core'
 import type { InstallationWebhookEvent } from '@randbemerkung/github'
 import { ReviewCheck } from './check'
 import type { AppConfig } from './config'
 import {
+  DEMO_ACCOUNT,
   DEMO_INSTALLATION_ID,
   DEMO_REPOSITORY,
   DEMO_REPOSITORY_ID,
@@ -116,6 +118,19 @@ export class ReviewService {
 
   async listInstallations(): Promise<Installation[]> {
     return this.store.listInstallations()
+  }
+
+  async getSetupInstallationCounts(): Promise<SetupStatus['installations']> {
+    // A reviewer switched from demo may still have the seeded approval.
+    const active = (await this.store.listInstallations()).filter(
+      ({ state, id, accountLogin }) =>
+        state === 'active' &&
+        !(id === DEMO_INSTALLATION_ID && accountLogin === DEMO_ACCOUNT),
+    )
+    return {
+      active: active.length,
+      allowed: active.filter(canReview).length,
+    }
   }
 
   async listRepositoryModels(): Promise<RepositoryModel[]> {
@@ -483,7 +498,7 @@ export class ReviewService {
     if (existing) return
     await this.store.upsertInstallation({
       id: DEMO_INSTALLATION_ID,
-      accountLogin: 'demo-org',
+      accountLogin: DEMO_ACCOUNT,
       accountType: 'Organization',
     })
     await this.store.setInstallationAllowed(DEMO_INSTALLATION_ID, true)
@@ -508,7 +523,7 @@ export class ReviewService {
       deliveryId: `demo-${randomUUID()}`,
       action: 'opened',
       installationId: DEMO_INSTALLATION_ID,
-      account: { login: 'demo-org', type: 'Organization' },
+      account: { login: DEMO_ACCOUNT, type: 'Organization' },
       repository: {
         id: DEMO_REPOSITORY_ID,
         fullName: DEMO_REPOSITORY,

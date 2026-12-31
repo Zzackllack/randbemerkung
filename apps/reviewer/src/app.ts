@@ -6,6 +6,7 @@ import {
   type AuditActor,
   auditActorSchema,
   type GitHubGateway,
+  type SetupStatus,
   setRepositoryModelInputSchema,
 } from '@randbemerkung/core'
 import {
@@ -47,6 +48,7 @@ interface AuditActorEnv {
 export function createApp(deps: AppDependencies): Hono<AuditActorEnv> {
   const { config, service, queue, github, logger } = deps
   const app = new Hono<AuditActorEnv>()
+  let lastWebhook: SetupStatus['lastWebhook'] = null
 
   app.get('/healthz', (c) =>
     c.json({
@@ -97,10 +99,6 @@ export function createApp(deps: AppDependencies): Hono<AuditActorEnv> {
       throw new HTTPException(401, { message: 'Invalid webhook signature' })
     }
 
-    if (eventName === 'ping') {
-      return c.json({ ok: true })
-    }
-
     let payload: unknown
     try {
       payload = JSON.parse(raw)
@@ -108,9 +106,18 @@ export function createApp(deps: AppDependencies): Hono<AuditActorEnv> {
       throw new HTTPException(400, { message: 'Invalid JSON body' })
     }
 
+    if (eventName === 'ping') {
+      lastWebhook = { event: 'ping', receivedAt: new Date().toISOString() }
+      return c.json({ ok: true })
+    }
+
     if (eventName === 'pull_request') {
       const event = normalizePullRequestWebhook(deliveryId, payload)
       const outcome = await service.handlePullRequestEvent(event)
+      lastWebhook = {
+        event: 'pull_request',
+        receivedAt: new Date().toISOString(),
+      }
       if (outcome.status === 'queued') {
         queue.enqueue(outcome.runId)
         return c.json({ status: 'queued', runId: outcome.runId }, 202)
@@ -121,6 +128,10 @@ export function createApp(deps: AppDependencies): Hono<AuditActorEnv> {
     if (eventName === 'installation') {
       const event = normalizeInstallationWebhook(payload)
       await service.handleInstallationEvent(event)
+      lastWebhook = {
+        event: 'installation',
+        receivedAt: new Date().toISOString(),
+      }
       return c.json({ status: 'ok' }, 202)
     }
 
@@ -128,6 +139,22 @@ export function createApp(deps: AppDependencies): Hono<AuditActorEnv> {
   })
 
   app.get('/api/overview', async (c) => c.json(await service.getOverview()))
+
+  app.get('/api/setup', async (c) => {
+    const status: SetupStatus =
+      config.mode === 'demo'
+        ? {
+            mode: 'demo',
+            installations: { active: 0, allowed: 0 },
+            lastWebhook: null,
+          }
+        : {
+            mode: 'production',
+            installations: await service.getSetupInstallationCounts(),
+            lastWebhook,
+          }
+    return c.json(status)
+  })
 
   app.get('/api/runs', async (c) => {
     const rawLimit = c.req.query('limit')

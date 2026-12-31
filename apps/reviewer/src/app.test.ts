@@ -7,10 +7,11 @@ import {
   AUDIT_ACTOR_ROLE_HEADER,
   type GitHubGateway,
   REVIEW_SETTINGS_DEFAULTS,
+  setupStatusSchema,
 } from '@randbemerkung/core'
 import { createReviewStore, openDatabase } from '@randbemerkung/db'
 import { createApp } from './app'
-import type { DemoConfig } from './config'
+import type { AppConfig, DemoConfig } from './config'
 import {
   DEMO_INSTALLATION_ID,
   DEMO_REPOSITORY,
@@ -48,9 +49,9 @@ const actorHeaders = {
 
 function createTestApp(
   t: TestContext,
-  configOverrides: Partial<DemoConfig> = {},
+  testConfig: AppConfig = config,
+  github: GitHubGateway = {} as GitHubGateway,
 ) {
-  const testConfig: DemoConfig = { ...config, ...configOverrides }
   const opened = openDatabase(':memory:')
   t.after(() => opened.close())
   const store = createReviewStore(
@@ -78,7 +79,7 @@ function createTestApp(
   let idCounter = 0
   const service = new ReviewService({
     store,
-    github: {} as GitHubGateway,
+    github,
     runner: { name: 'fake-agent' } as AgentRunner,
     modelCatalog,
     config: testConfig,
@@ -93,7 +94,7 @@ function createTestApp(
     queue: {
       enqueue: (id: string) => enqueued.push(id),
     } as unknown as RunQueue,
-    github: {} as GitHubGateway,
+    github,
     logger,
   })
   return { app, service, store, logs, enqueued }
@@ -247,7 +248,10 @@ describe('dashboard API audit actor headers', () => {
   })
 
   it('fails closed on /api/* when no dashboard token is configured', async (t) => {
-    const { app } = createTestApp(t, { dashboardApiToken: undefined })
+    const { app } = createTestApp(t, {
+      ...config,
+      dashboardApiToken: undefined,
+    })
     for (const request of [
       app.request('/api/overview'),
       app.request('/api/settings', {
@@ -259,6 +263,148 @@ describe('dashboard API audit actor headers', () => {
       const response = await request
       assert.equal(response.status, 503)
     }
+  })
+})
+
+describe('setup status API', () => {
+  it('is bearer protected and reports no real installations or webhook in demo mode', async (t) => {
+    const { app, service } = createTestApp(t)
+    await service.ensureDemoInstallation()
+
+    assert.equal((await app.request('/api/setup')).status, 401)
+    const response = await app.request('/api/setup', { headers: authHeaders() })
+    assert.equal(response.status, 200)
+    assert.deepEqual(await response.json(), {
+      mode: 'demo',
+      installations: { active: 0, allowed: 0 },
+      lastWebhook: null,
+    })
+  })
+
+  it('counts active allowed installations and tracks only accepted verified webhooks in memory', async (t) => {
+    const productionConfig: AppConfig = {
+      ...config,
+      mode: 'production',
+      dashboardApiToken: 'dashboard-token-123456',
+      github: { appId: 1, privateKey: 'private-key', webhookSecret: 'secret' },
+      agent: { name: 'test', url: 'http://runner', token: 'runner-token' },
+    }
+    const github = {
+      async verifyWebhook(_raw: string, signature: string) {
+        return signature === 'sha256=valid'
+      },
+    } as GitHubGateway
+    const { app, service } = createTestApp(t, productionConfig, github)
+
+    for (const [id, login, action] of [
+      [10, 'allowed-org', 'created'],
+      [11, 'blocked-org', 'created'],
+      [12, 'suspended-org', 'created'],
+      [DEMO_INSTALLATION_ID, 'demo-org', 'created'],
+    ] as const) {
+      await service.handleInstallationEvent({
+        action,
+        installationId: id,
+        accountLogin: login,
+        accountType: 'Organization',
+      })
+    }
+    await service.setInstallationAllowed(10, true)
+    await service.setInstallationAllowed(12, true)
+    await service.handleInstallationEvent({
+      action: 'suspend',
+      installationId: 12,
+      accountLogin: 'suspended-org',
+      accountType: 'Organization',
+    })
+
+    const status = async (target = app) => {
+      const response = await target.request('/api/setup', {
+        headers: authHeaders(),
+      })
+      assert.equal(response.status, 200)
+      const body = await response.json()
+      const parsed = setupStatusSchema.parse(body)
+      assert.deepEqual(
+        body,
+        parsed,
+        'setup response contains unexpected fields',
+      )
+      return parsed
+    }
+    assert.deepEqual(await status(), {
+      mode: 'production',
+      installations: { active: 2, allowed: 1 },
+      lastWebhook: null,
+    })
+
+    const webhook = (event: string, body: string, signature = 'sha256=valid') =>
+      app.request('/webhooks/github', {
+        method: 'POST',
+        headers: {
+          'x-github-event': event,
+          'x-github-delivery': 'delivery-secret-must-not-leak',
+          'x-hub-signature-256': signature,
+        },
+        body,
+      })
+
+    const rejected = await webhook('ping', '{}', 'sha256=invalid')
+    assert.equal(rejected.status, 401)
+    assert.equal((await status()).lastWebhook, null)
+
+    const invalidPayload = await webhook('pull_request', '{not-json')
+    assert.equal(invalidPayload.status, 400)
+    assert.ok(!(await invalidPayload.text()).includes('delivery-secret'))
+    assert.equal((await status()).lastWebhook, null)
+
+    assert.equal((await webhook('ping', '{}')).status, 200)
+    const ping = (await status()).lastWebhook
+    assert.equal(ping?.event, 'ping')
+    assert.equal((await webhook('push', '{}')).status, 202)
+    assert.equal((await webhook('installation', '{}')).status, 400)
+    assert.deepEqual((await status()).lastWebhook, ping)
+    const installed = await webhook(
+      'installation',
+      JSON.stringify({
+        action: 'created',
+        installation: {
+          id: 20,
+          account: { login: 'other', type: 'Organization' },
+        },
+      }),
+    )
+    assert.equal(installed.status, 202)
+    const afterInstallation = await status()
+    assert.equal(afterInstallation.lastWebhook?.event, 'installation')
+    assert.deepEqual(afterInstallation.installations, { active: 3, allowed: 1 })
+
+    const accepted = await webhook(
+      'pull_request',
+      JSON.stringify({
+        action: 'opened',
+        installation: { id: 11 },
+        repository: {
+          id: 110,
+          full_name: 'blocked-org/widgets',
+          private: false,
+          owner: { login: 'blocked-org', type: 'Organization' },
+        },
+        pull_request: {
+          number: 1,
+          title: 'Private request title',
+          draft: false,
+          user: { login: 'private-user', type: 'User' },
+          head: { sha: 'head', ref: 'branch', repo: { id: 110 } },
+          base: { sha: 'base', ref: 'main' },
+          html_url: 'https://github.com/blocked-org/widgets/pull/1',
+        },
+      }),
+    )
+    assert.equal(accepted.status, 202)
+    assert.equal((await status()).lastWebhook?.event, 'pull_request')
+    const restarted = createTestApp(t, productionConfig, github).app
+    assert.equal((await status(restarted)).lastWebhook, null)
   })
 })
 

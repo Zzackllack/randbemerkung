@@ -6,6 +6,11 @@ allowBuilds:
   better-sqlite3: true
   esbuild: true
 
+overrides:
+  # GHSA-67mh-4wv8-2f99: drizzle-kit's legacy loader pins esbuild ~0.18.20
+  # and the rest of the tree can settle on the same current release.
+  esbuild: 0.28.2
+
 minimumReleaseAgeExclude:
   - "@tanstack/query-core@5.109.0"
   - "@tanstack/query-devtools@5.109.0"

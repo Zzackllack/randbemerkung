@@ -1,5 +1,6 @@
 import { queryOptions } from '@tanstack/react-query'
 import {
+  getAuditPage,
   getModels,
   getOverview,
   getRepositoryModels,
@@ -23,6 +24,15 @@ export const overviewQueryOptions = () =>
     queryKey: ['overview'],
     queryFn: () => getOverview(),
     staleTime: 5_000,
+  })
+
+export const auditQueryOptions = (before?: number) =>
+  queryOptions({
+    queryKey: ['audit', before ?? null],
+    staleTime: 0,
+    refetchOnMount: false,
+    queryFn: () =>
+      getAuditPage({ data: before === undefined ? {} : { before } }),
   })
 
 export const runsQueryOptions = () =>

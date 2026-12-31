@@ -153,6 +153,11 @@ Key behaviours:
   and configured name.
 - **Restart recovery.** Runs left in `running` are reset to `queued` on startup
   and drained before new work.
+- **Audit** (`/audit`) lets admins see who saved settings, changed installation
+  access or pinned a model. Each retry links to the original and new runs.
+  History starts with the database upgrade. Private API callers can provide
+  or omit actor details. See [operator history](docs/architecture.md#operator-history)
+  for retention and attribution limits.
 - **Model catalog.** The UI discovers models from an OpenAI-compatible
   `/v1/models` endpoint (`MODEL_CATALOG_URL`, e.g. the existing
   `opencode-openai-bridge`), with env fallback. Use `MODEL_CATALOG_PREFIX=go-`
@@ -303,8 +308,8 @@ relay, configurable web search/internet egress via a loopback-safe proxy,
 trusted/hardened run modes and allowlists, conversational review replies on
 GitHub threads, scoped review memory with an audit UI, slimmer split
 runner/worker images (`minimal`, `minimal-dev`, `dind-base`), remaining web
-auth follow-ups (live IdP/GitHub OAuth browser proof, optional passkeys,
-durable audit UI), optional codebase indexing, and review eligibility
+auth follow-ups (live IdP/GitHub OAuth browser proof and optional passkeys),
+optional codebase indexing, and review eligibility
 policies with a maintainer approval gate — tracked in
 [TODO.md](TODO.md#post-v1-roadmap-agreed-direction-not-started).
 

@@ -127,6 +127,24 @@ const reviewer = createHttpServer((request, response) => {
         models: ['go-kimi-k3'],
       })
     }
+    if (url === '/api/audit') {
+      return send({
+        events: [
+          {
+            id: 1,
+            createdAt: now,
+            actor: { id: 'admin', email: adminEmail, role: 'admin' },
+            action: {
+              kind: 'installation_access',
+              installationId: 42,
+              accountLogin: 'acme-audit-fixture',
+              allowed: true,
+            },
+          },
+        ],
+        nextBefore: null,
+      })
+    }
     if (url.startsWith('/api/runs?') || url === '/api/runs') {
       return send({ runs: [sampleRun] })
     }
@@ -288,6 +306,7 @@ function uploadedServerFnIds() {
   return {
     getOverview: idFor('getOverview'),
     getSetupStatus: idFor('getSetupStatus'),
+    getAuditPage: idFor('getAuditPage'),
     getRepositoryModels: idFor('getRepositoryModels'),
     saveRepositoryModel: idFor('saveRepositoryModel'),
     retryRun: idFor('retryRun'),
@@ -475,6 +494,18 @@ try {
   )
   assert.equal(overviewRequest.headers['x-randbemerkung-actor-role'], 'admin')
 
+  const auditPage = await fetch(`${base}/audit`, {
+    headers,
+    redirect: 'manual',
+  })
+  const auditHtml = await auditPage.text()
+  assert.equal(auditPage.status, 200, auditHtml)
+  assert.match(auditHtml, /acme-audit-fixture/)
+  const auditRequest = reviewerRequests.findLast(
+    (request) => request.url === '/api/audit',
+  )
+  assert.equal(auditRequest?.headers['x-randbemerkung-actor-role'], 'admin')
+
   const repositoryModelsFn = await fetch(
     `${base}/_serverFn/${ids.getRepositoryModels}`,
     { headers },
@@ -574,6 +605,21 @@ try {
     redirect: 'manual',
   })
   assert.equal(viewerSetup.status, 307)
+  const auditReads = () =>
+    reviewerRequests.filter((request) => request.url === '/api/audit').length
+  const previousAuditReads = auditReads()
+  const deniedAudit = await fetch(
+    `${secondBase}/_serverFn/${ids.getAuditPage}`,
+    { headers },
+  )
+  assert.equal(deniedAudit.status, 403)
+  const viewerAudit = await fetch(`${secondBase}/audit`, {
+    headers,
+    redirect: 'manual',
+  })
+  assert.equal(viewerAudit.status, 307)
+  assert.equal(auditReads(), previousAuditReads)
+  console.log('PASS admin audit history and viewer denial')
   assert.equal(setupRequests(), beforeDeniedSetup)
   console.log('PASS admin setup SSR, response redaction and viewer isolation')
   const deniedMutation = await postServerFn(secondBase, ids.retryRun, {

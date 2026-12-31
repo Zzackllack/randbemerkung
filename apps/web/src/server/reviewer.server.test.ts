@@ -3,6 +3,7 @@ import { createServer, type IncomingMessage } from 'node:http'
 import { after, before, describe, it } from 'node:test'
 import { REVIEW_SETTINGS_DEFAULTS } from '@randbemerkung/core'
 import {
+  fetchAuditPage,
   fetchOverview,
   fetchRepositoryModels,
   retryReviewRun,
@@ -74,6 +75,28 @@ before(async () => {
             webhookConfigured: false,
           },
           models: [],
+        })
+      }
+      if (url === '/api/audit' || url === '/api/audit?before=5') {
+        return respond(response, {
+          events: [
+            {
+              id: 4,
+              createdAt: '2026-12-30T00:00:00.000Z',
+              actor: {
+                id: 'operator',
+                email: 'admin@example.test',
+                role: 'admin',
+              },
+              action: {
+                kind: 'installation_access',
+                installationId: 42,
+                accountLogin: 'acme',
+                allowed: true,
+              },
+            },
+          ],
+          nextBefore: null,
         })
       }
       if (url.startsWith('/api/runs/') && url.endsWith('/retry')) {
@@ -235,5 +258,17 @@ describe('reviewer server bridge', () => {
       repositoryId: 42,
       model: null,
     })
+  })
+
+  it('validates audit page envelope and forwards cursor with actor context', async () => {
+    seen.length = 0
+    const page = await fetchAuditPage({ before: 5 }, actor)
+    assert.equal(page.events[0]?.action.kind, 'installation_access')
+    assert.deepEqual(
+      seen.map(({ method, url }) => [method, url]),
+      [['GET', '/api/audit?before=5']],
+    )
+    assert.equal(seen[0]?.headers.get('x-randbemerkung-actor-id'), actor.id)
+    assert.equal(seen[0]?.headers.get('x-randbemerkung-actor-role'), 'admin')
   })
 })

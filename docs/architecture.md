@@ -65,6 +65,7 @@ Reviewer DB (`DATABASE_PATH`):
 | `repositories`    | GitHub repository ID, installation, last observed name and visibility, optional requested model (`NULL` inherits the default)                                       |
 | `review_runs`     | One row per review attempt: repo/PR metadata, trigger, head/base SHA, status, requested and effective models, verdict, summary, check/review IDs, error, timestamps |
 | `review_findings` | Findings per run: path, line/startLine, side, severity, body, and whether they were anchored inline                                                                 |
+| `audit_events`    | Operator actions in insertion order, UTC timestamp and optional actor ID, email and role                                                                            |
 | `settings`        | JSON-encoded `ReviewSettings` under key `review_settings`                                                                                                           |
 
 Web auth DB (`AUTH_DATABASE_PATH`, separate SQLite file and `web-auth` volume;
@@ -100,6 +101,31 @@ queued ──▶ running ──▶ completed
   failed. A force-push back to an older SHA gets a fresh review because there
   was an intervening head.
 - `ReviewService.createRetry` creates a new run with `trigger = manual`.
+
+## Operator history
+
+The reviewer commits an audit event in the same SQLite transaction as the
+change it describes. If the event cannot be saved, the change rolls back.
+The log covers installation grants and revocations, repository model changes,
+settings saves and runs queued by retry or manual demo simulation. Repeating
+a grant or model pin leaves no new entry. Saving unchanged settings still
+records a save because it can persist defaults previously supplied by the
+environment. Login attempts, rejected requests, webhooks and demo seeding
+are outside this log.
+
+Admins can open `/audit` in the dashboard. The route and server function
+both enforce the admin role. The private reviewer endpoint `GET /api/audit`
+requires the dashboard bearer token. It returns up to 25 events newest first.
+Use `?before=<nextBefore>` for the next page when `nextBefore` is non-null.
+The cursor excludes the supplied event ID so concurrent inserts and equal
+timestamps do not shift page boundaries.
+
+The dashboard supplies the signed-in actor. Anyone holding the private API
+token can supply or omit those headers, so attribution relies on trusted API
+clients. The log has no tamper protection, historical backfill or automatic
+expiry. Protect the reviewer database and backups as they now include email
+addresses and historical settings. Run events store repository, PR number
+and run IDs without copying PR text or agent output.
 
 ## Setup diagnostics
 

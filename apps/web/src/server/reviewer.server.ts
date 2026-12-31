@@ -3,6 +3,9 @@ import {
   AUDIT_ACTOR_ID_HEADER,
   AUDIT_ACTOR_ROLE_HEADER,
   type AuditActor,
+  type AuditPage,
+  type AuditQuery,
+  auditPageSchema,
   installationEnvelopeSchema,
   installationListSchema,
   type ModelCatalogDto,
@@ -159,6 +162,16 @@ export async function fetchSetupStatus(actor: AuditActor): Promise<SetupCheck> {
 
 export async function fetchOverview(actor?: AuditActor): Promise<OverviewDto> {
   return overviewSchema.parse(await reviewerRequest('/api/overview', { actor }))
+}
+
+export async function fetchAuditPage(
+  query: AuditQuery = {},
+  actor?: AuditActor,
+): Promise<AuditPage> {
+  const search = query.before === undefined ? '' : `?before=${query.before}`
+  return auditPageSchema.parse(
+    await reviewerRequest(`/api/audit${search}`, { actor }),
+  )
 }
 
 export async function fetchRuns(

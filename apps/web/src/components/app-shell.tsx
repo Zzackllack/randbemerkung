@@ -3,6 +3,7 @@ import { Link } from '@tanstack/react-router'
 import {
   ClipboardList,
   GitPullRequest,
+  History,
   LayoutDashboard,
   LogOut,
   Settings,
@@ -36,6 +37,12 @@ export function AppShell({
     actor.role === 'admin'
       ? [
           ...mainLinks,
+          {
+            to: '/audit',
+            label: 'Audit',
+            icon: History,
+            exact: false,
+          } as const,
           {
             to: '/setup',
             label: 'Setup',
@@ -79,14 +86,18 @@ export function AppShell({
         </div>
         <nav
           aria-label="Main navigation"
-          className="mt-3 flex justify-between gap-1 overflow-x-auto p-0.5 sm:justify-start"
+          className={`mt-3 flex justify-between gap-1 overflow-x-auto p-0.5 sm:justify-start ${
+            actor.role === 'admin'
+              ? 'max-[365px]:grid max-[365px]:grid-cols-3'
+              : ''
+          }`}
         >
           {navigation.map((item) => (
             <Link
               key={item.to}
               to={item.to}
               activeOptions={{ exact: item.exact }}
-              className="nav-link shrink-0 flex-col gap-1 px-1 py-1.5 text-[11px] sm:flex-row sm:gap-2 sm:px-2.5 sm:text-xs"
+              className="nav-link shrink-0 flex-col gap-1 px-0.5 py-1.5 text-[11px] sm:flex-row sm:gap-2 sm:px-2.5 sm:text-xs"
               activeProps={{ className: 'nav-link-active' }}
             >
               <item.icon aria-hidden="true" className="size-3.5" />

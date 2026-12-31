@@ -124,9 +124,10 @@ requirements source is [Configs issue #172](https://github.com/Zzackllack/Config
   internet; only `/webhooks/github` should be reachable through the public
   ingress (tunnel/relay still an open choice). Web server functions pass optional authenticated actor
   headers (`x-randbemerkung-actor-id`/`-email`/`-role`) to the reviewer as
-  metadata for structured audit logs (settings, allowlist, retry, demo
-  simulate); reviewer auth never reads them, and partial/invalid headers return
-  400. Durable audit storage/UI and user-scoped memory remain R4 follow-ups.
+  metadata for [operator history](architecture.md#operator-history). The
+  reviewer never uses them for authentication and returns 400 for partial or
+  invalid headers. Keeping the log in the reviewer database lets a single
+  transaction cover each change and its audit event.
 - **Secrets:** env-based (E4/E10); production config validation throws on the
   first missing/invalid value. Private key newlines can be written as `\n` in
   `.env` files; the key must be an unencrypted RSA private key. Dashboard,
@@ -145,7 +146,7 @@ From the original issue, left open or requiring a later decision:
    review-only.
 5. Live IdP verification details: Authentik OIDC and GitHub OAuth browser
    proof on a real deployment (implementation is covered by tests and a mock-IdP
-   flow). Optional passkeys and durable auth audit UI/user-scoped memory remain
+   flow). Optional passkeys and user-scoped memory remain
    open (R8/R4). Local admin login is implemented as a CLI-bootstrapped fallback
    (`AUTH_LOCAL_ADMIN_ENABLED` plus `AUTH_ADMIN_EMAILS`).
 6. Slash commands and manual trigger UI beyond Retry; out of MVP scope.

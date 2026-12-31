@@ -1,4 +1,5 @@
 import {
+  auditQuerySchema,
   reviewSettingsSchema,
   setRepositoryModelInputSchema,
 } from '@randbemerkung/core'
@@ -22,6 +23,14 @@ export const getOverview = createServerFn({ method: 'GET' })
   .handler(async ({ context }) => {
     const { fetchOverview } = await import('./reviewer.server')
     return fetchOverview(context.actor)
+  })
+
+export const getAuditPage = createServerFn({ method: 'GET' })
+  .middleware([requireAdmin])
+  .validator((input: unknown) => auditQuerySchema.parse(input ?? {}))
+  .handler(async ({ data, context }) => {
+    const { fetchAuditPage } = await import('./reviewer.server')
+    return fetchAuditPage(data, context.actor)
   })
 
 export const listRuns = createServerFn({ method: 'GET' })

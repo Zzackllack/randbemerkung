@@ -147,20 +147,20 @@ it('runs a bounded process with explicit env, pipes stdin and never echoes diagn
     cwd: '/',
     signal: AbortSignal.timeout(3000),
     env: { SAFE: 'ok' },
-    stdin: 'test input',
   }
   const echo =
     'process.stdin.pipe(process.stdout); process.stderr.write("hidden")'
   assert.equal(
-    await runCommand(process.execPath, ['-e', echo], opts),
+    await runCommand(process.execPath, ['-e', echo], {
+      ...opts,
+      stdin: 'test input',
+    }),
     'test input',
   )
-  const env = await runCommand(
-    process.execPath,
-    ['-e', 'console.log(JSON.stringify(process.env))'],
-    opts,
-  )
-  assert.deepEqual(JSON.parse(env), opts.env)
+  // Node on macOS can add __CF_USER_TEXT_ENCODING during startup. Inspect
+  // the environment passed to the child before a JS runtime can alter it.
+  const env = await runCommand('/usr/bin/env', [], opts)
+  assert.equal(env, 'SAFE=ok\n')
   for (const [cmd, args] of [
     ['/missing/runner-binary', []],
     [process.execPath, ['-e', 'console.error("secret"); process.exit(1)']],

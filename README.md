@@ -290,7 +290,8 @@ trusted/hardened run modes and allowlists, conversational review replies on
 GitHub threads, scoped review memory with an audit UI, slimmer split
 runner/worker images (`minimal`, `minimal-dev`, `dind-base`), remaining web
 auth follow-ups (live IdP/GitHub OAuth browser proof, optional passkeys,
-durable audit UI), and optional codebase indexing — tracked in
+durable audit UI), optional codebase indexing, and review eligibility
+policies with a maintainer approval gate — tracked in
 [TODO.md](TODO.md#post-v1-roadmap-agreed-direction-not-started).
 
 ## License

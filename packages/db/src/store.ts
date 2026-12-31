@@ -435,6 +435,7 @@ export class SqliteReviewStore implements ReviewStore {
       queued: 0,
       running: 0,
       completed: 0,
+      skipped: 0,
       failed: 0,
     }
     for (const row of rows) {

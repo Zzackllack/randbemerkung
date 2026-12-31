@@ -1,6 +1,10 @@
 import { z } from 'zod'
 import { modelIdSchema, repositoryFullNameSchema } from './agent'
-import { reviewFindingSchema, reviewSettingsSchema } from './review'
+import {
+  reviewFindingSchema,
+  reviewSettingsSchema,
+  runStatusSchema,
+} from './review'
 
 export const installationDtoSchema = z.object({
   id: z.number().int(),
@@ -23,7 +27,7 @@ export const reviewRunSummarySchema = z.object({
   headSha: z.string(),
   baseSha: z.string(),
   trigger: z.string(),
-  status: z.enum(['queued', 'running', 'completed', 'failed']),
+  status: runStatusSchema,
   verdict: z.enum(['approve', 'request_changes', 'comment']).nullable(),
   summary: z.string().nullable(),
   model: z.string(),
@@ -61,6 +65,7 @@ export const runCountsSchema = z.object({
   queued: z.number().int(),
   running: z.number().int(),
   completed: z.number().int(),
+  skipped: z.number().int().nonnegative().default(0),
   failed: z.number().int(),
 })
 
@@ -216,6 +221,7 @@ const auditedSettingsSchema = reviewSettingsSchema.pick({
   reviewDrafts: true,
   reviewForks: true,
   reviewBots: true,
+  reviewDocsOnly: true,
 })
 
 const auditedRun = {

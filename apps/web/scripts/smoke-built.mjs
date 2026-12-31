@@ -62,6 +62,19 @@ const sampleRun = {
   startedAt: null,
   finishedAt: null,
 }
+const skippedRun = {
+  ...sampleRun,
+  id: 'run-docs',
+  trigger: 'opened',
+  status: 'skipped',
+  prTitle: 'Update the installation guide',
+  summary: 'Only documentation changed.',
+  checkName: 'Code review',
+  checkRunId: 42,
+  checkConclusion: 'neutral',
+  startedAt: now,
+  finishedAt: now,
+}
 const sampleInstallation = {
   id: 1,
   accountLogin: 'demo-org',
@@ -115,9 +128,16 @@ const reviewer = createHttpServer((request, response) => {
     }
     if (url === '/api/overview') {
       return send({
-        counts: { total: 1, queued: 1, running: 0, completed: 0, failed: 0 },
+        counts: {
+          total: 2,
+          queued: 1,
+          running: 0,
+          completed: 0,
+          failed: 0,
+          skipped: 1,
+        },
         installations: { total: 1, allowed: 1 },
-        recentRuns: [sampleRun],
+        recentRuns: [sampleRun, skippedRun],
         runtime: {
           mode: 'demo',
           agentRunner: 'demo-agent',
@@ -146,8 +166,10 @@ const reviewer = createHttpServer((request, response) => {
       })
     }
     if (url.startsWith('/api/runs?') || url === '/api/runs') {
-      return send({ runs: [sampleRun] })
+      return send({ runs: [sampleRun, skippedRun] })
     }
+    if (url === '/api/runs/run-docs')
+      return send({ ...skippedRun, findings: [] })
     if (url === '/api/runs/run-1/retry') return send({ run: sampleRun })
     if (url === '/api/runs/run-1') return send({ ...sampleRun, findings: [] })
     if (url === '/api/installations') {
@@ -308,6 +330,7 @@ function uploadedServerFnIds() {
     getSetupStatus: idFor('getSetupStatus'),
     getAuditPage: idFor('getAuditPage'),
     getRepositoryModels: idFor('getRepositoryModels'),
+    saveSettings: idFor('saveSettings'),
     saveRepositoryModel: idFor('saveRepositoryModel'),
     retryRun: idFor('retryRun'),
   }
@@ -533,6 +556,27 @@ try {
       },
       body: JSON.stringify(toJSON({ data })),
     })
+  const saveDocsPolicy = await postServerFn(base, ids.saveSettings, {
+    ...settings,
+    reviewDocsOnly: false,
+  })
+  assert.equal(saveDocsPolicy.status, 200, await saveDocsPolicy.text())
+  const policyRequest = reviewerRequests.findLast(
+    (request) => request.url === '/api/settings' && request.method === 'PUT',
+  )
+  assert.equal(policyRequest?.body.reviewDocsOnly, false)
+  const skippedPage = await fetch(`${base}/runs/run-docs`, { headers })
+  const skippedHtml = await skippedPage.text()
+  assert.equal(skippedPage.status, 200, skippedHtml)
+  assert.match(skippedHtml, /Review skipped by policy/)
+  assert.match(skippedHtml, /Only documentation changed/)
+  assert.match(skippedHtml, /Retry review/)
+  assert.doesNotMatch(
+    skippedHtml,
+    /Findings appear here|Review agent is working/,
+  )
+  console.log('PASS documentation policy save and skipped run details')
+
   const modelInput = { installationId: 1, repositoryId: 42, model: 'model-a' }
   const saveRepositoryModelFn = await postServerFn(
     base,

@@ -123,6 +123,7 @@ export interface RunCounts {
   queued: number
   running: number
   completed: number
+  skipped: number
   failed: number
 }
 

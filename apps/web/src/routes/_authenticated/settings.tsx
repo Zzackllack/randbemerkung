@@ -205,6 +205,15 @@ function SettingsPage() {
                   />
                 )}
               </form.Field>
+              <form.Field name="reviewDocsOnly">
+                {(field) => (
+                  <BooleanField
+                    field={field}
+                    label="Review documentation-only pull requests"
+                    description="Turn off to skip automatic reviews for Markdown under docs/ and common root documents such as README.md. Skipped runs get a neutral check. Retry still runs a full review."
+                  />
+                )}
+              </form.Field>
               <form.Field name="reviewDrafts">
                 {(field) => (
                   <BooleanField

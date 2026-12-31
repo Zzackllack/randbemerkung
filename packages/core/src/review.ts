@@ -59,6 +59,7 @@ export const runStatusSchema = z.enum([
   'queued',
   'running',
   'completed',
+  'skipped',
   'failed',
 ])
 export type RunStatus = z.infer<typeof runStatusSchema>
@@ -73,6 +74,8 @@ export const reviewSettingsSchema = z.object({
   reviewDrafts: z.boolean(),
   reviewForks: z.boolean(),
   reviewBots: z.boolean(),
+  // Older settings and audit snapshots always reviewed docs-only changes.
+  reviewDocsOnly: z.boolean().default(true),
 })
 export type ReviewSettings = z.infer<typeof reviewSettingsSchema>
 
@@ -85,6 +88,7 @@ export const REVIEW_SETTINGS_DEFAULTS: ReviewSettings = {
   reviewDrafts: false,
   reviewForks: false,
   reviewBots: false,
+  reviewDocsOnly: true,
 }
 
 export function reviewEventForVerdict(

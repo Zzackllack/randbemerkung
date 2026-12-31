@@ -194,6 +194,24 @@ function RunDetailPage() {
         </section>
       ) : null}
 
+      {run.status === 'skipped' ? (
+        <section className="card p-5 sm:p-6">
+          <h2 className="font-display text-2xl text-ink">
+            Review skipped by policy
+          </h2>
+          <p className="mt-3 text-sm leading-relaxed whitespace-pre-wrap text-muted">
+            {run.summary ??
+              'This pull request did not need an automated review.'}
+          </p>
+          {canAdmin ? (
+            <p className="mt-3 text-sm text-muted">
+              Use <strong>Retry review</strong> to review this commit while it
+              is still the PR head.
+            </p>
+          ) : null}
+        </section>
+      ) : null}
+
       {run.status === 'completed' ? (
         <section className="card p-5 sm:p-6">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -219,78 +237,82 @@ function RunDetailPage() {
         </section>
       ) : null}
 
-      <section className="space-y-3">
-        <div className="flex items-end justify-between gap-3">
-          <div>
-            <p className="eyebrow">Marginalia</p>
-            <h2 className="section-title mt-1">
-              Findings
-              <span className="ml-2 font-sans text-sm font-medium text-muted">
-                {run.findings.length}
-              </span>
-            </h2>
-          </div>
-        </div>
-
-        {run.findings.length === 0 ? (
-          <div className="card px-5 py-10 text-center">
-            <FileText
-              aria-hidden="true"
-              className="mx-auto size-6 text-muted"
-            />
-            <p className="mt-3 font-display text-xl text-ink">
-              No findings recorded
-            </p>
-            <p className="mx-auto mt-1 max-w-md text-sm text-muted">
-              {run.status === 'completed'
-                ? 'The agent did not attach any inline comments to this change.'
-                : 'Findings appear here once the review has produced a result.'}
-            </p>
-          </div>
-        ) : (
-          groupedFindings.map(([path, findings]) => (
-            <div key={path} className="card overflow-hidden">
-              <div className="flex items-center justify-between border-b border-line bg-paper/50 px-5 py-3">
-                <code className="text-xs font-semibold text-ink">{path}</code>
-                <span className="text-xs text-muted">
-                  {findings.length}{' '}
-                  {findings.length === 1 ? 'finding' : 'findings'}
+      {run.status !== 'skipped' ? (
+        <section className="space-y-3">
+          <div className="flex items-end justify-between gap-3">
+            <div>
+              <p className="eyebrow">Marginalia</p>
+              <h2 className="section-title mt-1">
+                Findings
+                <span className="ml-2 font-sans text-sm font-medium text-muted">
+                  {run.findings.length}
                 </span>
-              </div>
-              <ul className="divide-y divide-line">
-                {findings.map((finding) => (
-                  <li key={finding.id} className="px-5 py-4">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <SeverityBadge severity={finding.severity} />
-                      <span className="font-mono text-xs text-muted">
-                        {finding.side === 'LEFT' ? 'left ' : 'right '}
-                        {mountLineRange(finding.line, finding.startLine)}
-                      </span>
-                      <span
-                        className={
-                          finding.anchored
-                            ? 'badge badge-good'
-                            : 'badge badge-neutral'
-                        }
-                      >
-                        {finding.anchored ? 'Inline comment' : 'In review body'}
-                      </span>
-                    </div>
-                    {finding.title ? (
-                      <h3 className="mt-2 font-medium text-ink">
-                        {finding.title}
-                      </h3>
-                    ) : null}
-                    <p className="mt-1.5 text-sm leading-relaxed whitespace-pre-wrap text-muted">
-                      {finding.body}
-                    </p>
-                  </li>
-                ))}
-              </ul>
+              </h2>
             </div>
-          ))
-        )}
-      </section>
+          </div>
+
+          {run.findings.length === 0 ? (
+            <div className="card px-5 py-10 text-center">
+              <FileText
+                aria-hidden="true"
+                className="mx-auto size-6 text-muted"
+              />
+              <p className="mt-3 font-display text-xl text-ink">
+                No findings recorded
+              </p>
+              <p className="mx-auto mt-1 max-w-md text-sm text-muted">
+                {run.status === 'completed'
+                  ? 'The agent did not attach any inline comments to this change.'
+                  : 'Findings appear here once the review has produced a result.'}
+              </p>
+            </div>
+          ) : (
+            groupedFindings.map(([path, findings]) => (
+              <div key={path} className="card overflow-hidden">
+                <div className="flex items-center justify-between border-b border-line bg-paper/50 px-5 py-3">
+                  <code className="text-xs font-semibold text-ink">{path}</code>
+                  <span className="text-xs text-muted">
+                    {findings.length}{' '}
+                    {findings.length === 1 ? 'finding' : 'findings'}
+                  </span>
+                </div>
+                <ul className="divide-y divide-line">
+                  {findings.map((finding) => (
+                    <li key={finding.id} className="px-5 py-4">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <SeverityBadge severity={finding.severity} />
+                        <span className="font-mono text-xs text-muted">
+                          {finding.side === 'LEFT' ? 'left ' : 'right '}
+                          {mountLineRange(finding.line, finding.startLine)}
+                        </span>
+                        <span
+                          className={
+                            finding.anchored
+                              ? 'badge badge-good'
+                              : 'badge badge-neutral'
+                          }
+                        >
+                          {finding.anchored
+                            ? 'Inline comment'
+                            : 'In review body'}
+                        </span>
+                      </div>
+                      {finding.title ? (
+                        <h3 className="mt-2 font-medium text-ink">
+                          {finding.title}
+                        </h3>
+                      ) : null}
+                      <p className="mt-1.5 text-sm leading-relaxed whitespace-pre-wrap text-muted">
+                        {finding.body}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))
+          )}
+        </section>
+      ) : null}
 
       <section className="card p-5 sm:p-6">
         <h2 className="font-display text-xl text-ink">Run details</h2>

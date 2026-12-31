@@ -17,6 +17,7 @@ const settingNames = {
   checkName: 'Check name',
   blockOnRequestChanges: 'Block merge on request changes',
   reviewDrafts: 'Review drafts',
+  reviewDocsOnly: 'Review documentation-only pull requests',
   reviewForks: 'Review forks',
   reviewBots: 'Review bot authors',
 } satisfies Record<keyof SettingsAction['settings'], string>

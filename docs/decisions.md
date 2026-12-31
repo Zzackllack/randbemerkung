@@ -32,6 +32,11 @@ requirements source is [Configs issue #172](https://github.com/Zzackllack/Config
 - **Triggers:** `opened`, `synchronize`, `reopened`, `ready_for_review`.
 - **Drafts, forks, bots:** skipped by default; each is an explicit settings
   toggle. Fork opt-in is called out as executing untrusted code.
+- **Documentation-only PRs** receive a full review by default. Markdown can
+  contain operational instructions, prompts or release procedures. Admins who
+  prefer to save model calls can opt out for a
+  [narrow set of paths](architecture.md#documentation-only-pull-requests).
+  A neutral check distinguishes this choice from an agent verdict.
 - **Allowlist granularity:** installation ID, stored in SQLite and editable in
   the UI; new installations always start blocked. Suspension or uninstall
   clears approval and cancels active work, and lifting a suspension requires

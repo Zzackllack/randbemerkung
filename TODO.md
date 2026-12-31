@@ -29,7 +29,7 @@ The issue should only be closed once the live-verification items (especially **G
 - [ ] **A8** Behave like a human reviewer, not a bot dropping a comment. — review prompt and collaborative output exist; behaviour not evaluated.
 - [ ] **A9** Quality target: CodeRabbit / Macroscope / Greptile class. — not evaluated.
 - [x] **A10** Slash commands may exist, but cannot be the only path. — no slash commands in v1; automatic path is the primary path.
-- [ ] **A11** Decide handling for drafts, forks, bot PRs, doc-only changes. — drafts, forks and bots are skipped by default and configurable in Settings; doc-only policy still undecided.
+- [x] **A11** Decide handling for drafts, forks, bot PRs, doc-only changes. — Drafts, forks and bots default off. Documentation reviews default on. Admins can [skip automatic reviews for documentation-only PRs](docs/architecture.md#documentation-only-pull-requests) with a neutral check and no agent. Core and reviewer tests cover file inventories, stale heads, failures and manual retries. Local demo browser checks cover Settings, audit, filtering and retry. Real GitHub check behavior remains under A7/G1.
 
 ## B. GitHub identity and access
 
@@ -118,7 +118,7 @@ The issue should only be closed once the live-verification items (especially **G
 6. [x] Wire `opencode-openai-bridge` / OpenCode Go model routing and add explicit 429/fallback handling (**D1–D3, D5, D7**). — [Routing modes](docs/agent-runner.md#model-routing), model catalog filters, named fallback and fail-closed paths tested locally. D7 still needs live proof.
 7. [x] Implement review-thread reconciliation on synchronize and same-head check updates. — SQLite retry and recovery tests, force-push and resolution fixtures, Octokit HTTP simulations and offline GitHub GraphQL schema validation pass. Verify the App viewer, live thread behavior and check transitions under step 5.
 8. [ ] Publish container images and deploy via Coolify (separate frontend resource, `WEB_IMAGE`).
-9. [ ] Decide remaining open items: doc-only PR policy, write access/push fixes, shared agent config, webhook ingress choice, live Authentik OIDC/GitHub OAuth proof and auth follow-ups, white-label scope.
+9. [ ] Decide remaining open items: write access/push fixes, shared agent config, webhook ingress choice, live Authentik OIDC/GitHub OAuth proof and auth follow-ups, white-label scope.
 10. [ ] Evaluate review quality on real PRs and iterate on the prompt/agent setup against the CodeRabbit-class target.
 
 ## Post-v1 roadmap (agreed direction, not started)

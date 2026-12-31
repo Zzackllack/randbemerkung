@@ -164,9 +164,9 @@ function OverviewPage() {
 
       <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
-          label="Total reviews"
+          label="Total runs"
           value={counts.total}
-          detail={`${counts.queued} queued · ${counts.running} running`}
+          detail={`${counts.queued} queued · ${counts.running} running · ${counts.skipped} skipped`}
           icon={<GitPullRequest aria-hidden="true" className="size-4" />}
         />
         <StatCard

@@ -115,6 +115,11 @@ Key behaviours:
 - **Trigger policy.** `opened`, `synchronize`, `reopened` and `ready_for_review`
   are handled. Drafts, forks and bots are skipped by default and configurable in
   **Settings**.
+- **Documentation reviews** are on by default. In **Settings → Verdict and
+  triggers**, turn off **Review documentation-only pull requests** to skip
+  automatic reviews for [eligible Markdown changes](docs/architecture.md#documentation-only-pull-requests).
+  Skipped runs get a neutral check and no verdict. In **Reviews → Skipped**,
+  admins can open a run and select **Retry review** for a full review.
 - **Inline anchoring.** Findings are checked against the GitHub files API
   patches. Valid ones become inline comments; others are folded into the review
   body with their location and reason — nothing is dropped.

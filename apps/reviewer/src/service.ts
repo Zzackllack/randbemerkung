@@ -302,10 +302,19 @@ export class ReviewService {
     let stage = 'checking the pull request'
     try {
       if (run.reviewId !== null) throw new ReviewFailure('interrupted')
-      const current = await publication.requireCurrent()
+      const { pr: current } = await publication.requireCurrent()
       stage = 'opening the GitHub check'
-      await check.start()
+      const { reused } = await check.start()
       access.signal.throwIfAborted()
+      // A manual retry requests an actual review. Never replace an earlier
+      // check on this head (including a failure) with a policy skip.
+      if (!settings.reviewDocsOnly && run.trigger !== 'manual' && !reused) {
+        stage = 'checking for documentation-only changes'
+        if (await publication.canSkipDocumentation(current)) {
+          stage = 'completing the documentation-only check'
+          return await this.finishDocumentationSkip(run, check)
+        }
+      }
       const instructions = buildReviewInstructions({
         repository: run.repoFullName,
         pullRequestNumber: run.prNumber,
@@ -433,6 +442,30 @@ export class ReviewService {
     } finally {
       access.finish()
     }
+  }
+
+  private async finishDocumentationSkip(run: ReviewRun, check: ReviewCheck) {
+    const runId = run.id
+    const summary =
+      'Automatic review skipped because only documentation changed. No agent ran and no verdict was issued.'
+    const completedCheck = await check.finish(
+      'neutral',
+      `${check.name}: documentation only`,
+      summary,
+    )
+    const skipped = await this.store.updateReviewRun(runId, {
+      status: 'skipped',
+      summary,
+      ...completedCheck,
+      finishedAt: this.timestamp(),
+    })
+    this.logger.info('review_skipped', {
+      runId,
+      repo: run.repoFullName,
+      pr: run.prNumber,
+      reason: 'documentation_only',
+    })
+    return skipped
   }
 
   async createRetry(

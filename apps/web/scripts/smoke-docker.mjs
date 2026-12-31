@@ -83,7 +83,14 @@ const reviewer = createHttpServer((request, response) => {
   if (request.url === '/api/overview') {
     response.end(
       JSON.stringify({
-        counts: { total: 0, queued: 0, running: 0, completed: 0, failed: 0 },
+        counts: {
+          total: 0,
+          queued: 0,
+          running: 0,
+          completed: 0,
+          failed: 0,
+          skipped: 0,
+        },
         installations: { total: 0, allowed: 0 },
         recentRuns: [],
         runtime: {

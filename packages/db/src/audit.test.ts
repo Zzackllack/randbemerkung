@@ -141,3 +141,42 @@ it('preserves audit history on disk and pages by ID despite tied timestamps and 
     prNumber: 8,
   })
 })
+
+it('keeps reviews enabled for legacy settings and reads old audit snapshots', async (t) => {
+  const opened = openDatabase(':memory:')
+  t.after(() => opened.close())
+  const store = createReviewStore(opened.db)
+  const legacy = {
+    defaultModel: 'old-model',
+    checkName: 'Legacy review',
+    blockOnRequestChanges: true,
+    reviewDrafts: true,
+    reviewForks: false,
+    reviewBots: false,
+  }
+  const timestamp = '2026-01-01T00:00:00.000Z'
+  opened.sqlite
+    .prepare(
+      "INSERT INTO settings (key, value, updated_at) VALUES ('review_settings', ?, ?)",
+    )
+    .run(JSON.stringify(legacy), timestamp)
+  opened.sqlite
+    .prepare('INSERT INTO audit_events (created_at, action) VALUES (?, ?)')
+    .run(
+      timestamp,
+      JSON.stringify({ kind: 'settings', previous: legacy, settings: legacy }),
+    )
+
+  const expected = { ...legacy, reviewDocsOnly: true }
+  assert.deepEqual(await store.getSettings(defaults), expected)
+  const disabled = { ...expected, reviewDocsOnly: false }
+  await store.saveSettings(disabled, defaults, audit)
+  assert.deepEqual(await store.getSettings(defaults), disabled)
+  assert.deepEqual(
+    (await store.getAuditPage({})).events.map((event) => event.action),
+    [
+      { kind: 'settings', previous: expected, settings: disabled },
+      { kind: 'settings', previous: expected, settings: expected },
+    ],
+  )
+})

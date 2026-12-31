@@ -4,7 +4,7 @@ import type {
   ReviewVerdict,
   RunStatus,
 } from '@randbemerkung/core'
-import { Check, CircleAlert, Clock3, LoaderCircle, X } from 'lucide-react'
+import { Ban, Check, CircleAlert, Clock3, LoaderCircle, X } from 'lucide-react'
 import { humanizeLabel } from '@/lib/format'
 
 const statusStyles: Record<RunStatus, { className: string; label: string }> = {
@@ -12,6 +12,7 @@ const statusStyles: Record<RunStatus, { className: string; label: string }> = {
   running: { className: 'badge badge-accent', label: 'Running' },
   completed: { className: 'badge badge-good', label: 'Completed' },
   failed: { className: 'badge badge-bad', label: 'Failed' },
+  skipped: { className: 'badge badge-neutral', label: 'Skipped' },
 }
 
 export function RunStatusBadge({ status }: { status: RunStatus }) {
@@ -24,6 +25,8 @@ export function RunStatusBadge({ status }: { status: RunStatus }) {
         <Clock3 aria-hidden="true" className="size-3" />
       ) : status === 'completed' ? (
         <Check aria-hidden="true" className="size-3" />
+      ) : status === 'skipped' ? (
+        <Ban aria-hidden="true" className="size-3" />
       ) : (
         <X aria-hidden="true" className="size-3" />
       )}

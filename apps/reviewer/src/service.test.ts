@@ -366,6 +366,136 @@ async function push(service: ReviewService, headSha: string) {
   return service.processRun(outcome.runId)
 }
 
+describe('documentation-only reviews', () => {
+  const docs = [
+    { filename: 'docs/installation.md', status: 'added' },
+    { filename: 'README.md', status: 'modified' },
+  ]
+  const approve: ReviewResult = {
+    verdict: 'approve',
+    summary: 'OK',
+    findings: [],
+  }
+
+  async function setup(t: TestContext, reviewDocsOnly = false) {
+    const context = createTestContext(t, () => approve)
+    const { service, github } = context
+    await allowInstallation(service)
+    github.files = docs
+    if (!reviewDocsOnly) {
+      await service.updateSettings({
+        ...(await service.getSettings()),
+        checkName: 'Code review',
+        reviewDocsOnly: false,
+      })
+    }
+    return context
+  }
+
+  it('reviews docs by default and preflights only when opted out', async (t) => {
+    const { service, runner, github } = await setup(t, true)
+    const files = t.mock.method(github, 'listPullRequestFiles')
+    const run = await push(service, 'docs')
+    assert.equal(run?.verdict, 'approve')
+    assert.equal(runner.calls, 1)
+    assert.equal(files.mock.callCount(), 1, 'only fetch files for anchoring')
+  })
+
+  it('skips before checkout, records a neutral check and lets Retry run the full review', async (t) => {
+    const { service, runner, github, store } = await setup(t)
+    const skipped = await push(service, 'docs')
+    assert.ok(skipped?.finishedAt)
+    assert.equal(skipped.status, 'skipped')
+    assert.equal(skipped.checkConclusion, 'neutral')
+    assert.equal(skipped.verdict, null)
+    assert.equal(skipped.reviewId, null)
+    assert.equal(skipped.effectiveModel, null)
+    assert.match(skipped.summary ?? '', /only documentation/)
+    assert.equal((await store.getRunCounts()).skipped, 1)
+    assert.equal(github.checkouts.length, 0)
+    assert.equal(runner.calls, 0)
+    assert.equal(github.reviews.length, 0)
+    assert.equal(github.changes.length, 0)
+    assert.equal(github.checks.length, 2)
+    assert.equal(github.checks[1]?.title, 'Code review: documentation only')
+    assert.equal(github.checks[1]?.conclusion, 'neutral')
+    assert.equal(github.checks[1]?.checkRunId, skipped.checkRunId)
+    assert.deepEqual(
+      await service.handlePullRequestEvent(
+        makeEvent({
+          pullRequest: { ...makeEvent().pullRequest, headSha: 'docs' },
+        }),
+      ),
+      { status: 'ignored', reason: 'duplicate_head' },
+    )
+    const retry = await service.createRetry(skipped.id)
+    assert.ok(retry)
+    const reviewed = await service.processRun(retry.id)
+    assert.equal(reviewed?.verdict, 'approve')
+    assert.equal(reviewed?.checkRunId, skipped.checkRunId)
+    assert.equal(github.reviews.length, 1)
+    assert.equal(runner.calls, 1)
+    assert.equal((await service.getRun(skipped.id))?.status, 'skipped')
+  })
+
+  it('reviews mixed, truncated and changed-base inventories and reused checks', async (t) => {
+    const { service, runner, github } = await setup(t)
+    github.files = [...docs, ...demoFiles]
+    assert.equal((await push(service, 'mixed'))?.verdict, 'approve')
+    github.files = docs
+    github.current = { changedFiles: 3001 }
+    assert.equal((await push(service, 'truncated'))?.verdict, 'approve')
+    github.current = { baseSha: 'new-base' }
+    assert.equal((await push(service, 'moved'))?.verdict, 'approve')
+    github.current = {}
+    assert.equal((await push(service, 'mixed'))?.verdict, 'approve')
+    assert.equal(runner.calls, 4)
+  })
+
+  it('checks head and settings again after listing the live files', async (t) => {
+    const { service, runner, github } = await setup(t)
+    github.listPullRequestFiles = async () => {
+      github.current = { headSha: 'force-push' }
+      return docs
+    }
+    const stale = await push(service, 'old')
+    assert.equal(stale?.status, 'failed')
+    assert.equal(stale?.checkConclusion, 'failure')
+    assert.equal(github.checkouts.length, 0)
+    github.current = {}
+    github.listPullRequestFiles = async () => {
+      await service.updateSettings({
+        ...(await service.getSettings()),
+        reviewDocsOnly: true,
+      })
+      return docs
+    }
+    assert.equal((await push(service, 'new'))?.status, 'completed')
+    assert.equal(runner.calls, 1)
+  })
+
+  it('fails closed if the file inventory cannot be fetched or the neutral check fails', async (t) => {
+    const { service, github, runner } = await setup(t)
+    github.listPullRequestFiles = async () => {
+      throw new Error('private upstream body')
+    }
+    const failed = await push(service, 'error')
+    assert.equal(failed?.checkConclusion, 'failure')
+    assert.doesNotMatch(failed?.error ?? '', /private upstream/)
+    github.listPullRequestFiles = async () => docs
+    const write = github.writeCheckRun.bind(github)
+    github.writeCheckRun = async (input) => {
+      if (input.conclusion === 'neutral') throw new Error('refused')
+      return write(input)
+    }
+    const refused = await push(service, 'refused')
+    assert.equal(refused?.status, 'failed')
+    assert.equal(refused?.checkConclusion, 'failure')
+    assert.equal(runner.calls, 0)
+    assert.equal(github.reviews.length, 0)
+  })
+})
+
 describe('installation lifecycle', () => {
   const installation = {
     installationId: 42,

@@ -35,9 +35,10 @@ export class ReviewCheck {
     }
   }
 
-  async start(): Promise<void> {
+  async start() {
+    const target = await this.target()
     const check = await this.github.writeCheckRun({
-      ...(await this.target()),
+      ...target,
       status: 'in_progress',
       title: `${this.name}: reviewing`,
       summary: 'Review in progress.',
@@ -49,6 +50,7 @@ export class ReviewCheck {
       checkConclusion: null,
     })
     if (!saved) throw new Error('Could not persist the in-progress check')
+    return { reused: target.checkRunId !== null }
   }
 
   async finish(conclusion: CheckConclusion, title: string, summary: string) {

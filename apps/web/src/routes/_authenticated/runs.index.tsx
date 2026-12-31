@@ -1,4 +1,4 @@
-import type { ReviewRunSummaryDto } from '@randbemerkung/core'
+import { type ReviewRunSummaryDto, runStatusSchema } from '@randbemerkung/core'
 import { useDebouncedValue } from '@tanstack/react-pacer'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
@@ -20,10 +20,7 @@ import { runsQueryOptions } from '@/lib/queries'
 
 const runsSearchSchema = z.object({
   q: z.string().trim().max(120).optional().catch(undefined),
-  status: z
-    .enum(['queued', 'running', 'completed', 'failed'])
-    .optional()
-    .catch(undefined),
+  status: runStatusSchema.optional().catch(undefined),
 })
 type RunsSearch = z.infer<typeof runsSearchSchema>
 
@@ -33,6 +30,7 @@ const statusFilters = [
   { value: 'running', label: 'Running' },
   { value: 'completed', label: 'Completed' },
   { value: 'failed', label: 'Failed' },
+  { value: 'skipped', label: 'Skipped' },
 ] as const
 
 const features = tableFeatures({

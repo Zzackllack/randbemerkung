@@ -4,7 +4,9 @@ import {
   buildUnanchoredSection,
   evaluatePullRequestPolicy,
   type GitHubGateway,
+  isDocumentationOnly,
   type NewStoredFinding,
+  type PullRequestState,
   ReviewFailure,
   type ReviewResult,
   type ReviewRun,
@@ -37,26 +39,47 @@ export class ReviewPublication {
     const pr = await this.github.getPullRequestState(this.run)
     if (pr.closed || pr.headSha !== this.run.headSha)
       throw new ReviewFailure('changed')
+    const settings = await this.store.getSettings(this.settings)
     const policy = evaluatePullRequestPolicy({
       action: 'synchronize',
       draft: pr.draft,
       fork: pr.fork,
       authorType: pr.authorType,
-      settings: await this.store.getSettings(this.settings),
+      settings,
     })
     if (!policy.accepted) throw new ReviewFailure('ineligible')
     this.signal.throwIfAborted()
-    return pr
+    return { pr, settings }
   }
 
-  async publish(result: ReviewResult) {
-    const { run, github, store } = this
+  private async listFiles() {
+    const { run, github } = this
     if (!(await this.allowed())) throw new ReviewFailure('blocked')
-    const files = await github.listPullRequestFiles(
+    return github.listPullRequestFiles(
       run.installationId,
       run.repoFullName,
       run.prNumber,
     )
+  }
+
+  async canSkipDocumentation(pr: PullRequestState): Promise<boolean> {
+    if (pr.baseSha !== this.run.baseSha || pr.changedFiles === 0) return false
+    const files = await this.listFiles()
+    // The files endpoint follows the live PR. Check both ends of the diff
+    // and the latest operator policy again after fetching all pages.
+    const { pr: latest, settings } = await this.requireCurrent()
+    return (
+      !settings.reviewDocsOnly &&
+      latest.repositoryId === pr.repositoryId &&
+      latest.baseSha === pr.baseSha &&
+      latest.changedFiles === pr.changedFiles &&
+      isDocumentationOnly(files, latest.changedFiles)
+    )
+  }
+
+  async publish(result: ReviewResult) {
+    const { run, github, store } = this
+    const files = await this.listFiles()
     const entries = anchorFindings(files, result.findings)
     const anchored = entries.filter(
       (entry): entry is AnchoredFinding => entry.anchored,
@@ -70,7 +93,7 @@ export class ReviewPublication {
     const threads = await github.listReviewThreads(run)
     // The files endpoint follows the live PR head. A force-push during the
     // agent run or pagination must not result in a review of a different diff.
-    const pr = await this.requireCurrent()
+    const { pr } = await this.requireCurrent()
     const complete = pr.changedFiles === files.length && unanchored.length === 0
     const plan = planReviewThreads(
       anchored,

@@ -90,6 +90,7 @@ Run lifecycle:
 
 ```text
 queued ──▶ running ──▶ completed
+                  ├──▶ skipped
                   └──▶ failed
 ```
 
@@ -185,12 +186,45 @@ doesn't affect stored choices. The runner enforces its own model policy.
 `PullRequestEvent` against the demo installation and uses the same ingestion
 path.
 
+## Documentation-only pull requests
+
+`reviewDocsOnly` defaults to true, including for settings and audit records
+saved before this option existed. Turning it off lets the worker skip an
+automatic review when **every** changed path matches one of these rules.
+
+- A Markdown file ending in `.md` under the lowercase `docs/` directory, at
+  any depth. The extension is case-insensitive. Hidden paths, empty path
+  components, backslashes and line breaks are excluded.
+- A root file named `README.md`, `CHANGELOG.md`, `CONTRIBUTING.md`,
+  `CODE_OF_CONDUCT.md`, `SECURITY.md` or `LICENSE.md`, ignoring case.
+
+This is a path policy. Keep reviews enabled if your build or tooling consumes
+these files as code or instructions. The worker considers the entire PR diff,
+including old and new names for moves and copies. Mixed changes, unknown file
+statuses, missing rename sources, empty, duplicate or incomplete file lists,
+and a base SHA that differs from the queued run all get a full review.
+
+After opening the check and before requesting a checkout token, the worker
+fetches the file list and rechecks the live head, base, file count, installation
+access and settings. A stale head or failed API request follows the failure
+path. An eligible skip completes the check with `neutral`, records a terminal
+`skipped` run and leaves review threads alone. It never requests a checkout
+token, starts an agent or submits a verdict. Full reviews still fetch fresh
+patches at publication time.
+
+**Retry review** requests a full review of the same head, subject to the
+usual access and trigger checks. The worker also runs a full review when it
+reuses a persisted check ID, so a policy skip cannot replace a previous
+failure. When updating separately deployed services, update the web app
+before disabling documentation reviews so it understands `skipped` runs.
+
 ## Review execution
 
 1. Mark the run `running`. Recheck the allowlist, current GitHub head and
    review policy. Start an `in_progress` check and persist its ID
    and configured name before executing the agent. If GitHub cannot confirm
-   the open check, stop and attempt a failure check.
+   the open check, stop and attempt a failure check. Apply the
+   [documentation policy](#documentation-only-pull-requests) before checkout.
 2. Keep two least-privilege grants. The cached review client is scoped to the
    repository with `pull_requests: write` and `checks: write` (refreshed with a
    2-minute margin). Each agent run gets a fresh single-repository

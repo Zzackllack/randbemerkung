@@ -71,6 +71,7 @@ packages/
   agent/             Review prompt, HTTP runner client, stub runner
 docs/
   architecture.md    Flow, data model, failure handling, security notes
+  architecture.html  Visual architecture map (containers, trust zones, one review run)
   agent-runner.md    Runtime isolation, deployment and HTTP contract
   decisions.md       Choices made in this scaffold and open decisions from #172
 compose.yaml         Backend stack (reviewer + SQLite volume)

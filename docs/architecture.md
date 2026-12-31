@@ -1,5 +1,7 @@
 # Architecture
 
+> Visual overview: [architecture.html](architecture.html) — containers, trust zones, egress path and one review run.
+
 ## Components
 
 ```text

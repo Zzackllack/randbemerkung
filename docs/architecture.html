@@ -1,0 +1,548 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Randbemerkung — architecture, containers & one review run</title>
+<style>
+  :root {
+    --paper: #f6f3ec;
+    --card: #fffdf8;
+    --ink: #1d2330;
+    --muted: #5e6572;
+    --line: #d9d2c3;
+    --soft: #efeade;
+    --green: #177a54;
+    --green-bg: #e7f4ec;
+    --amber: #a6550a;
+    --amber-bg: #fff0d9;
+    --amber-line: #e7b66f;
+    --blue: #2458c6;
+    --blue-bg: #e9f0ff;
+    --purple: #6b38c4;
+    --purple-bg: #f1eaff;
+    --red: #ae2d2d;
+    --red-bg: #fbe9e7;
+    --code: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--sans);
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+  }
+  .page { max-width: 1120px; margin: 0 auto; padding: 34px 26px 60px; }
+  header.top { margin-bottom: 24px; }
+  .eyebrow {
+    text-transform: uppercase;
+    letter-spacing: .14em;
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--muted);
+  }
+  h1 { font-size: 31px; line-height: 1.15; margin: 6px 0 8px; letter-spacing: -.02em; }
+  .sub { color: var(--muted); font-size: 15px; max-width: 820px; margin: 0; }
+  h2 { font-size: 21px; margin: 0 0 4px; letter-spacing: -.01em; }
+  h3 { font-size: 15px; margin: 0; }
+  .section { margin-top: 28px; }
+  .section-lead { color: var(--muted); font-size: 13.5px; margin: 0 0 13px; max-width: 860px; }
+  .legend {
+    display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px;
+  }
+  .pill {
+    display: inline-flex; align-items: center; gap: 6px;
+    font-size: 11.5px; font-weight: 650;
+    padding: 4px 9px; border-radius: 999px;
+    border: 1px solid var(--line); background: var(--card); color: var(--muted);
+  }
+  .pill .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+  .pill.green { color: var(--green); border-color: #b7dcc8; background: var(--green-bg); }
+  .pill.green .dot { background: var(--green); }
+  .pill.amber { color: var(--amber); border-color: var(--amber-line); background: var(--amber-bg); }
+  .pill.amber .dot { background: var(--amber); }
+  .pill.blue { color: var(--blue); border-color: #b7caf5; background: var(--blue-bg); }
+  .pill.blue .dot { background: var(--blue); }
+  .pill.purple { color: var(--purple); border-color: #cbb6f0; background: var(--purple-bg); }
+  .pill.purple .dot { background: var(--purple); }
+
+  .three { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .mini-card {
+    background: var(--card); border: 1px solid var(--line); border-radius: 14px;
+    padding: 14px 15px;
+  }
+  .mini-card .tag { margin-bottom: 8px; }
+  .mini-card p { font-size: 12.5px; color: var(--muted); margin: 4px 0 0; }
+
+  .arch { background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 20px; }
+  .actor-row { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; }
+  .actor {
+    border: 1px dashed #bfb7a5; border-radius: 12px; padding: 11px 13px;
+    background: #faf7ef;
+  }
+  .actor .name { font-weight: 700; font-size: 13.5px; }
+  .actor .desc { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+  .arrow-row {
+    display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+    justify-content: center; padding: 9px 0 3px;
+  }
+  .link {
+    font-size: 11px; font-weight: 650; color: var(--blue);
+    background: var(--blue-bg); border: 1px solid #c6d5f7;
+    border-radius: 999px; padding: 3px 9px; white-space: nowrap;
+  }
+  .link.git { color: var(--green); background: var(--green-bg); border-color: #b7dcc8; }
+  .link.net { color: var(--purple); background: var(--purple-bg); border-color: #cbb6f0; }
+  .link.docker { color: var(--amber); background: var(--amber-bg); border-color: var(--amber-line); }
+  .arrow { color: #9a927f; font-size: 15px; line-height: 1; }
+
+  .persistent {
+    border: 1.5px solid #a9d3bd; background: #fbfefc; border-radius: 15px; padding: 13px;
+  }
+  .persistent .head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+  .box-title { font-weight: 750; font-size: 14px; }
+  .chip {
+    font-size: 10px; font-weight: 750; text-transform: uppercase; letter-spacing: .08em;
+    padding: 3px 7px; border-radius: 6px; white-space: nowrap;
+  }
+  .chip.green { background: var(--green-bg); color: var(--green); border: 1px solid #b7dcc8; }
+  .chip.amber { background: var(--amber-bg); color: var(--amber); border: 1px solid var(--amber-line); }
+  .chip.blue { background: var(--blue-bg); color: var(--blue); border: 1px solid #b7caf5; }
+  .chip.purple { background: var(--purple-bg); color: var(--purple); border: 1px solid #cbb6f0; }
+  .chip.red { background: var(--red-bg); color: var(--red); border: 1px solid #e9b9b4; }
+  .box-sub { font-size: 11.5px; color: var(--muted); margin: -3px 0 9px; }
+  .kv { display: flex; flex-wrap: wrap; gap: 5px; }
+  .kv span {
+    font-size: 11px; padding: 2px 7px; border-radius: 6px;
+    background: var(--soft); color: #4b5160; border: 1px solid #e4ddd0;
+  }
+  .kv span.code { font-family: var(--code); font-size: 10.5px; }
+  .secret-note { font-size: 11.5px; margin-top: 8px; color: var(--red); }
+  .stack { display: grid; grid-template-columns: 1fr; gap: 0; }
+  .connector {
+    display: grid; grid-template-columns: 108px 1fr; gap: 10px; align-items: center;
+    margin: 0 auto; padding: 6px 0; width: min(760px, 100%);
+  }
+  .connector .arrow-col { text-align: center; color: #9a927f; font-size: 19px; }
+  .connector .info { font-size: 11.5px; color: var(--muted); }
+  .connector .info b { color: var(--ink); }
+
+  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .runner {
+    border: 2px solid var(--blue); background: #f7faff; border-radius: 16px; padding: 14px;
+  }
+  .runner .head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 4px; }
+  .nested-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
+  .nested {
+    border: 1px solid #c8d6f3; background: #fff; border-radius: 10px; padding: 10px;
+    font-size: 11.5px; color: var(--muted);
+  }
+  .nested b { display: block; color: var(--ink); font-size: 12.5px; margin-bottom: 2px; }
+  .worker {
+    margin-top: 12px;
+    border: 2px dashed var(--amber-line);
+    background: var(--amber-bg);
+    border-radius: 13px;
+    padding: 12px;
+  }
+  .worker .head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 5px; }
+  .worker .worker-sub { font-size: 11.5px; color: #7b4a12; margin-bottom: 8px; }
+  .worker .kv span { background: #fff8e9; border-color: #efcf98; color: #74450d; }
+  .relay-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+  .relay {
+    border: 1.5px solid #cbb6f0; background: var(--purple-bg); border-radius: 12px; padding: 10px;
+    font-size: 11.5px; color: #4d2c8e;
+  }
+  .relay b { display: block; color: var(--purple); font-size: 12.5px; margin-bottom: 2px; }
+  .provider {
+    border: 1.5px solid #c9c2b4; background: #f9f6ee; border-radius: 12px; padding: 10px;
+    font-size: 11.5px; color: var(--muted);
+  }
+  .provider b { display: block; color: var(--ink); font-size: 12.5px; margin-bottom: 2px; }
+  .small-arrow { color: #9a927f; font-size: 15px; text-align: center; padding: 4px 0; }
+
+  .timeline { display: grid; gap: 0; }
+  .step {
+    display: grid; grid-template-columns: 34px 148px 1fr; gap: 10px;
+    padding: 9px 0; border-bottom: 1px solid #ebe5d9;
+  }
+  .step:last-child { border-bottom: 0; }
+  .num {
+    width: 25px; height: 25px; border-radius: 50%; display: grid; place-items: center;
+    background: var(--ink); color: #fff; font-size: 11.5px; font-weight: 750; margin-top: 1px;
+  }
+  .during {
+    font-size: 11px; font-weight: 700; line-height: 1.3; padding-top: 2px;
+  }
+  .during.web { color: var(--blue); }
+  .during.reviewer { color: var(--green); }
+  .during.runner { color: var(--purple); }
+  .during.worker { color: var(--amber); }
+  .during.github { color: #444b59; }
+  .during.provider { color: #6d5200; }
+  .step p { margin: 0; font-size: 12.8px; color: #3a404c; }
+  .step p b { color: var(--ink); }
+  .note-box {
+    margin-top: 16px; border-left: 4px solid var(--amber-line); background: #fff8ea;
+    padding: 11px 13px; border-radius: 0 10px 10px 0; font-size: 12.5px; color: #5e4419;
+  }
+  .note-box b { color: #3f2c0d; }
+
+  table { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+  th, td { text-align: left; padding: 9px 11px; font-size: 12px; border-bottom: 1px solid #ebe5d9; vertical-align: top; }
+  th { background: #f0ebdf; font-size: 10.5px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+  tr:last-child td { border-bottom: 0; }
+  td code, p code { font-family: var(--code); font-size: 11px; background: var(--soft); padding: 1px 4px; border-radius: 4px; }
+  .yes { color: var(--green); font-weight: 700; }
+  .no { color: var(--red); font-weight: 700; }
+  .some { color: var(--amber); font-weight: 700; }
+
+  .callout-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .callout { background: var(--card); border: 1px solid var(--line); border-radius: 13px; padding: 13px 14px; }
+  .callout h3 { margin-bottom: 4px; font-size: 13.5px; }
+  .callout p { font-size: 12.2px; color: var(--muted); margin: 0; }
+  .footer { margin-top: 22px; color: #7b7f88; font-size: 11px; text-align: center; }
+
+  @media (max-width: 820px) {
+    .three, .grid3, .actor-row, .nested-row, .relay-row, .callout-grid { grid-template-columns: 1fr; }
+    .step { grid-template-columns: 30px 112px 1fr; }
+    .connector { grid-template-columns: 60px 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <header class="top">
+    <div class="eyebrow">Randbemerkung · architecture explained visually</div>
+    <h1>Three long-lived containers.<br>One throwaway worker per review.</h1>
+    <p class="sub">
+      The web UI, reviewer backend and Sysbox runner stay up. For every single review run, the runner creates a fresh
+      Docker container inside its Sysbox workspace, lets the agent work there, and deletes it — files, network and all.
+    </p>
+    <div class="legend">
+      <span class="pill green"><span class="dot"></span>Persistent service / volume</span>
+      <span class="pill amber"><span class="dot"></span>Ephemeral per-run worker</span>
+      <span class="pill purple"><span class="dot"></span>Per-run relay (lives only for that run)</span>
+      <span class="pill blue"><span class="dot"></span>HTTP / API communication</span>
+    </div>
+  </header>
+
+  <section class="section">
+    <h2>1 · What is persistent and what is ephemeral?</h2>
+    <p class="section-lead">This is the main distinction. Only the inner orange box is created and destroyed for each review.</p>
+    <div class="three">
+      <div class="mini-card">
+        <div class="tag"><span class="chip green">Persistent</span></div>
+        <h3>Web + Reviewer + Runner</h3>
+        <p>Three separate Docker Compose stacks/services. Restarting the reviewer or runner does not lose your review history (SQLite volume) or cached worker image (runner-docker volume).</p>
+      </div>
+      <div class="mini-card">
+        <div class="tag"><span class="chip amber">Ephemeral · per run</span></div>
+        <h3>Worker container + workspace + network</h3>
+        <p>Created after the reviewer calls the runner. Deleted in a cleanup block after success, error, timeout or cancel: container removed, checkout folder deleted, network removed, relay closed.</p>
+      </div>
+      <div class="mini-card">
+        <div class="tag"><span class="chip purple">Per run · transient</span></div>
+        <h3>Model relay</h3>
+        <p>A tiny HTTP server inside the runner bound to the run network's gateway. It exists only while the worker exists and is the worker's only network path.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="section">
+    <h2>2 · Deployment map &amp; communication path</h2>
+    <p class="section-lead">Three trust zones in your infra, plus GitHub, your browser and the model provider outside.</p>
+
+    <div class="arch">
+      <div class="actor-row">
+        <div class="actor">
+          <div class="name">🌐 Browser (you)</div>
+          <div class="desc">Signs in at <code>/login</code> with Better Auth (OIDC / GitHub / local admin). App-level auth; not just reverse-proxy headers.</div>
+        </div>
+        <div class="actor">
+          <div class="name">🐙 GitHub</div>
+          <div class="desc">Sends PR webhooks; receives reviews, checks and Git fetches as the App identity.</div>
+        </div>
+        <div class="actor">
+          <div class="name">🧠 Model provider</div>
+          <div class="desc">OpenCode Go, your bridge, or any OpenAI-compatible endpoint. Only the runner's relay talks upstream.</div>
+        </div>
+      </div>
+
+      <div class="arrow-row">
+        <span class="link">HTTPS</span><span class="arrow">→</span>
+        <span class="link">webhook / API</span>
+        <span class="link git">Git over HTTPS</span>
+        <span class="link net">private bridge</span>
+      </div>
+
+      <div class="persistent" style="margin-top:6px;">
+        <div class="head">
+          <span class="box-title">Deployable 1 · Web frontend</span>
+          <span class="chip green">persistent container</span>
+        </div>
+        <div class="box-sub">apps/web · TanStack Start / Nitro · port 3000 · separate compose.web.yaml</div>
+        <div class="kv">
+          <span>server functions = BFF</span>
+          <span>Better Auth 1.7</span>
+          <span>OIDC / optional GitHub / local admin</span>
+          <span>session + viewer/admin roles</span>
+          <span>own SQLite auth DB (<code>web-auth</code>)</span>
+          <span>no model or GitHub credentials</span>
+          <span class="code">REVIEWER_API_URL</span>
+          <span class="code">REVIEWER_API_TOKEN</span>
+        </div>
+        <div class="secret-note">Holds the dashboard bearer token server-side (never sent to the browser) plus its separate auth DB.
+          Every dashboard server function is protected by <code>requireUser</code>/<code>requireAdmin</code>; login/logout and
+          <code>/api/auth/*</code> are the only public routes.</div>
+      </div>
+
+      <div class="connector">
+        <div class="arrow-col">↓</div>
+        <div class="info">
+          <b>Web server functions → Reviewer</b> · only after session + role checks ·
+          HTTPS/HTTP with <code>Authorization: Bearer REVIEWER_API_TOKEN</code>
+          over private network / NetBird · only <b>/api/*</b> routes · actor metadata is audit-only.
+        </div>
+      </div>
+
+      <div class="persistent">
+        <div class="head">
+          <span class="box-title">Deployable 2 · Reviewer backend</span>
+          <span class="chip green">persistent container</span>
+        </div>
+        <div class="box-sub">apps/reviewer · Hono + SQLite · port 8790 · compose.yaml</div>
+        <div class="kv">
+          <span>webhook <code>/webhooks/github</code></span>
+          <span>dashboard API <code>/api/*</code></span>
+          <span>FIFO in-process queue</span>
+          <span>SQLite volume <code>/data</code></span>
+          <span>no Docker socket</span>
+          <span>no agent toolchain</span>
+        </div>
+        <div class="secret-note">Holds GitHub App private key, webhook secret, dashboard token, runner token.
+          Talks to GitHub API directly (reviews, checks, thread GraphQL).</div>
+      </div>
+
+      <div class="connector">
+        <div class="arrow-col">↓</div>
+        <div class="info">
+          <b>Reviewer → Runner</b> · <code>POST /v1/review-runs</code> over NetBird/private HTTP ·
+          <code>Authorization: Bearer AGENT_RUNNER_TOKEN</code> · JSON includes repo/PR metadata, prompt, model,
+          timeout and a short-lived single-repo <code>contents: read</code> checkout token.
+          The reviewer sends <b>one</b> review at a time.
+        </div>
+      </div>
+
+      <div class="runner">
+        <div class="head">
+          <span class="box-title">Deployable 3 · Runner workspace (Sysbox container)</span>
+          <span class="chip green">persistent container</span>
+        </div>
+        <div class="box-sub">apps/runner bridge · runs with <code>runtime: sysbox-runc</code> · port 8791 · compose.runner.yaml</div>
+        <div class="kv">
+          <span>Node bridge <code>:8791</code></span>
+          <span>inner Docker daemon</span>
+          <span><code>/workspace</code> tmpfs 4 GiB</span>
+          <span>volume <code>runner-docker</code> → <code>/var/lib/docker</code></span>
+          <span>git + Docker CLI</span>
+        </div>
+        <div class="nested-row">
+          <div class="nested">
+            <b>Inner Docker daemon</b>
+            Sysbox lets this outer container run its own Docker daemon safely. Cached images live in the persistent
+            <code>runner-docker</code> volume. Worker containers are created and removed here.
+          </div>
+          <div class="nested">
+            <b>Git checkout (temp)</b>
+            For each run, the bridge fetches the exact base + head commits using a temporary credential helper,
+            writes <code>change.patch</code>, then hands only that run folder to the worker as a bind mount.
+          </div>
+        </div>
+
+        <div class="small-arrow">▼ creates one worker per review ▼</div>
+
+        <div class="worker">
+          <div class="head">
+            <span class="box-title">Worker container — ONE review run</span>
+            <span class="chip amber">ephemeral · created &amp; deleted per review</span>
+          </div>
+          <div class="worker-sub">
+            Plain Docker container on the inner daemon (not Sysbox) · image cached/locally pinned ·
+            <code>docker create --pull=never</code> → <code>docker start --attach</code> → <code>docker rm --force --volumes</code>
+          </div>
+          <div class="kv">
+            <span>OpenCode CLI + shell tools</span>
+            <span>read-only root filesystem</span>
+            <span>tmpfs <code>/home/agent</code> + <code>/tmp</code></span>
+            <span>only bind mount: this run's <code>/workspace</code></span>
+            <span>UID 1000</span>
+            <span>cap-drop ALL · no-new-privileges</span>
+            <span>4 GiB RAM · 2 CPU · 512 pids</span>
+            <span class="no">no Docker socket</span>
+            <span class="no">no checkout token</span>
+            <span class="no">no upstream model key</span>
+            <span class="some">internal network only</span>
+          </div>
+          <div class="relay-row">
+            <div class="relay">
+              <b>Per-run model relay (in runner)</b>
+              Listens on the internal network's gateway. Accepts only <code>POST /v1/chat/completions</code> with a
+              temporary token. Replaces model + Authorization, enforces allowlist/429 fallback, streams upstream response.
+            </div>
+            <div class="provider">
+              <b>Upstream provider</b>
+              OpenCode Go / opencode-openai-bridge / OpenAI-compatible endpoint. Real API key stays in runner config;
+              the worker never sees it. One request path: worker → relay → provider.
+            </div>
+          </div>
+          <div class="small-arrow">worker also cannot reach GitHub directly · checkout ran in the bridge before it started</div>
+        </div>
+      </div>
+
+      <div class="arrow-row" style="padding-top:14px;">
+        <span class="link git">Reviewer ↔ GitHub API</span>
+        <span class="arrow">·</span>
+        <span class="link git">Runner bridge → GitHub Git fetch</span>
+        <span class="arrow">·</span>
+        <span class="link">Browser ↔ Web ↔ Reviewer</span>
+        <span class="arrow">·</span>
+        <span class="link net">Worker ↔ Relay ↔ Provider</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="section">
+    <h2>3 · One review run: what talks to what, in order</h2>
+    <p class="section-lead">The middle column tells you which component is currently doing the work.</p>
+    <div class="arch">
+      <div class="timeline">
+        <div class="step">
+          <div class="num">1</div><div class="during github">GitHub</div>
+          <p>PR is opened / updated → GitHub sends a signed webhook to <b>POST /webhooks/github</b> on the reviewer.
+            Reviewer verifies HMAC, checks allowlist + policy, writes a queued row in SQLite, returns <b>202</b> immediately.</p>
+        </div>
+        <div class="step">
+          <div class="num">2</div><div class="during reviewer">Reviewer</div>
+          <p>FIFO worker picks the run. Opens/updates an <b>in_progress</b> GitHub check on the PR head via the App's
+            installation token. Checks the PR head is still current and installation is allowed.</p>
+        </div>
+        <div class="step">
+          <div class="num">3</div><div class="during reviewer">Reviewer</div>
+          <p>Mints a fresh, single-repository <b>contents: read</b> checkout token, validates the grant, and calls the
+            runner: <b>POST {AGENT_RUNNER_URL}/v1/review-runs</b> with prompt, model, timeout, PR metadata and that token.</p>
+        </div>
+        <div class="step">
+          <div class="num">4</div><div class="during runner">Runner (Sysbox)</div>
+          <p>Creates a private temp folder in <code>/workspace</code>. Runs <code>git fetch</code> for only the base and head
+            commits over HTTPS using a temporary credential helper (token only in fetch env, no origin remote configured),
+            checks out detached head, writes <code>git diff base...head</code> to <code>/workspace/change.patch</code>.</p>
+        </div>
+        <div class="step">
+          <div class="num">5</div><div class="during runner">Runner (Sysbox)</div>
+          <p>Creates a fresh <b>internal</b> Docker network (no internet route), starts the per-run model relay on its
+            gateway, then creates the ephemeral worker container with only the run workspace bind-mounted.</p>
+        </div>
+        <div class="step">
+          <div class="num">6</div><div class="during worker">Worker (ephemeral)</div>
+          <p>OpenCode starts with the prompt on stdin, repo at <code>/workspace/repo</code>, diff at
+            <code>/workspace/change.patch</code>. It can run shell commands/tests and inspect files.</p>
+        </div>
+        <div class="step">
+          <div class="num">7</div><div class="during provider">Worker → Relay → Provider</div>
+          <p>Every model call goes to the relay on the internal network with a temporary token. The relay injects the real
+            provider key, handles 429 fallback, streams the response. Upstream provider sees only the configured route.</p>
+        </div>
+        <div class="step">
+          <div class="num">8</div><div class="during worker">Worker → Runner</div>
+          <p>OpenCode emits NDJSON events. Runner extracts only the final assistant <code>stop</code> message, parses the
+            review JSON, then returns it to the reviewer. <b>Finally block:</b> worker <code>docker rm --force --volumes</code>
+            (10s cleanup deadline), network removed, workspace deleted, relay closed. Reviewer revokes the checkout token.</p>
+        </div>
+        <div class="step">
+          <div class="num">9</div><div class="during reviewer">Reviewer → GitHub</div>
+          <p>Validates the result schema; anchors findings to diff lines; reads existing App-owned review threads;
+            submits a real GitHub review (<b>APPROVE / REQUEST_CHANGES / COMMENT</b>) with inline comments; updates old
+            threads; completes the same check run; saves the run and findings in SQLite.</p>
+        </div>
+      </div>
+
+      <div class="note-box">
+        <b>Timeout &amp; cleanup:</b> wall-clock limit defaults to <b>10 minutes</b> (configurable up to 1 hour). Cancellation
+        from client disconnect/shutdown aborts the run. There is no separate “idle minutes” timer yet — the worker is
+        always destroyed immediately when the request finishes, fails or times out.
+      </div>
+    </div>
+  </section>
+
+  <section class="section">
+    <h2>4 · Who holds which secrets &amp; what can each reach?</h2>
+    <p class="section-lead">This is the trust boundary that makes the disposable worker safe even though it runs PR-controlled code.</p>
+    <table>
+      <thead>
+        <tr>
+          <th>Component</th><th>Lifetime</th><th>Holds</th><th>Network reach</th><th>Runs agent code?</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><b>Web</b> (browser + Nitro)</td><td>persistent</td>
+          <td>Reviewer bearer token (server-side only); separate <code>web-auth</code> SQLite DB (users, sessions, allowlists)</td>
+          <td>Browser, Reviewer API</td><td class="no">No</td>
+        </tr>
+        <tr>
+          <td><b>Reviewer</b> (Hono + SQLite)</td><td>persistent</td>
+          <td>GitHub App key, webhook secret, dashboard + runner tokens</td>
+          <td>GitHub API, Runner HTTP; no Docker socket</td><td class="no">No</td>
+        </tr>
+        <tr>
+          <td><b>Runner</b> (Sysbox container)</td><td>persistent</td>
+          <td>Model provider key, runner token, inner Docker daemon</td>
+          <td>Model provider, GitHub Git HTTPS (short-lived checkout token), inner daemon</td><td class="yes">Shell bridge only (trusted code)</td>
+        </tr>
+        <tr>
+          <td><b>Per-run relay</b></td><td>one run</td>
+          <td>Upstream model key (in runner memory/config)</td>
+          <td>Configured model provider endpoint</td><td class="no">No</td>
+        </tr>
+        <tr>
+          <td><b>Worker container</b></td><td>one run</td>
+          <td>Only a temporary relay token; no GitHub token, no upstream key, no Docker socket</td>
+          <td>Internal network → relay only; <b>no default internet route</b></td><td class="yes">Yes — isolated / disposable</td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="section">
+    <h2>5 · Why are there two Docker layers?</h2>
+    <div class="callout-grid">
+      <div class="callout">
+        <h3>Outer layer: Sysbox container</h3>
+        <p>Long-lived dedicated workspace. Sysbox makes it possible to run an isolated inner Docker daemon inside this
+          container without mounting the host's Docker socket. The runner bridge itself runs here, alongside the model key
+          and Git checkout step.</p>
+      </div>
+      <div class="callout">
+        <h3>Inner layer: plain Docker worker</h3>
+        <p>Created by that inner daemon per review. It doesn't need its own Docker daemon or Sysbox — it just runs
+          OpenCode + shell tools in a read-only, network-isolated container and disappears afterwards. A second Sysbox
+          layer inside here would add complexity for little benefit right now.</p>
+      </div>
+    </div>
+    <div class="note-box" style="margin-top:14px;">
+      <b>Current caveats:</b> the Sysbox runner path is still unproven on a real Sysbox host — local tests ran under
+      normal <code>runc</code> — and if the runner host crashes mid-review, leftover <code>review-*</code>
+      containers/networks inside the inner daemon are not automatically reaped yet. The planned slim image split is
+      <code>dind-base</code> (outer Sysbox runner) and <code>minimal-dev</code> (inner worker), see R6 in TODO.md.
+    </div>
+  </section>
+
+  <p class="footer">Randbemerkung · based on apps/web, apps/reviewer, apps/runner, compose.yaml, compose.web.yaml, compose.runner.yaml</p>
+</div>
+</body>
+</html>

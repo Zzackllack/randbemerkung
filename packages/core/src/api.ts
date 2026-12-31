@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { modelIdSchema } from './agent'
+import { modelIdSchema, repositoryFullNameSchema } from './agent'
 import { reviewFindingSchema, reviewSettingsSchema } from './review'
 
 export const installationDtoSchema = z.object({
@@ -95,6 +95,27 @@ export const modelCatalogSchema = z.object({
   source: z.enum(['catalog', 'configured', 'fallback']),
 })
 export type ModelCatalogDto = z.infer<typeof modelCatalogSchema>
+
+export const setRepositoryModelInputSchema = z.strictObject({
+  installationId: z.number().int().positive(),
+  repositoryId: z.number().int().positive(),
+  model: modelIdSchema.nullable(),
+})
+export type SetRepositoryModelInput = z.infer<
+  typeof setRepositoryModelInputSchema
+>
+
+export const repositoryModelSchema = setRepositoryModelInputSchema.extend({
+  fullName: repositoryFullNameSchema,
+})
+export type RepositoryModel = z.infer<typeof repositoryModelSchema>
+
+export const repositoryModelListSchema = z.object({
+  repositories: z.array(repositoryModelSchema),
+})
+export const repositoryModelEnvelopeSchema = z.object({
+  repository: repositoryModelSchema,
+})
 
 export const updateSettingsInputSchema = reviewSettingsSchema
 export type UpdateSettingsInput = z.infer<typeof updateSettingsInputSchema>

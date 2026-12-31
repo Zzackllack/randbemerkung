@@ -4,6 +4,7 @@ import {
   type InstallationRecord,
   type NewStoredFinding,
   type PullRequestKey,
+  type RepositoryModel,
   type ReviewHead,
   type ReviewRun,
   type ReviewRunDetail,
@@ -13,9 +14,10 @@ import {
   type RunPatch,
   type RunStatus,
   reviewSettingsSchema,
+  type SetRepositoryModelInput,
   type StoredFinding,
 } from '@randbemerkung/core'
-import { and, count, desc, eq, isNotNull, ne } from 'drizzle-orm'
+import { and, count, desc, eq, inArray, isNotNull, ne, sql } from 'drizzle-orm'
 import type { AppDatabase } from './database'
 import {
   installations,
@@ -26,6 +28,13 @@ import {
 } from './schema'
 
 const SETTINGS_KEY = 'review_settings'
+
+const repositoryModelColumns = {
+  installationId: repositories.installationId,
+  repositoryId: repositories.id,
+  fullName: repositories.fullName,
+  model: repositories.model,
+}
 
 export function createReviewStore(
   db: AppDatabase,
@@ -117,9 +126,9 @@ export class SqliteReviewStore implements ReviewStore {
     installationId: number
     fullName: string
     private: boolean
-  }): Promise<void> {
+  }): Promise<RepositoryModel> {
     const timestamp = this.timestamp()
-    this.db
+    const repository = this.db
       .insert(repositories)
       .values({
         id: input.id,
@@ -132,13 +141,62 @@ export class SqliteReviewStore implements ReviewStore {
       .onConflictDoUpdate({
         target: repositories.id,
         set: {
+          // A rename keeps the override. A transfer or reinstall must not
+          // carry the previous installation's model choice across.
+          model: sql`case when ${repositories.installationId} = ${input.installationId} then ${repositories.model} else null end`,
           installationId: input.installationId,
           fullName: input.fullName,
           private: input.private,
           updatedAt: timestamp,
         },
       })
-      .run()
+      .returning(repositoryModelColumns)
+      .get()
+    return repository
+  }
+
+  private allowedRepositories() {
+    return inArray(
+      repositories.installationId,
+      this.db
+        .select({ id: installations.id })
+        .from(installations)
+        .where(
+          and(
+            eq(installations.allowed, true),
+            eq(installations.state, 'active'),
+          ),
+        ),
+    )
+  }
+
+  async listRepositoryModels(): Promise<RepositoryModel[]> {
+    return this.db
+      .select(repositoryModelColumns)
+      .from(repositories)
+      .where(this.allowedRepositories())
+      .orderBy(repositories.fullName, repositories.id)
+      .all()
+  }
+
+  async setRepositoryModel(
+    input: SetRepositoryModelInput,
+  ): Promise<RepositoryModel | null> {
+    // Check access and identity in the write itself, even for a stale UI.
+    return (
+      this.db
+        .update(repositories)
+        .set({ model: input.model, updatedAt: this.timestamp() })
+        .where(
+          and(
+            eq(repositories.id, input.repositoryId),
+            eq(repositories.installationId, input.installationId),
+            this.allowedRepositories(),
+          ),
+        )
+        .returning(repositoryModelColumns)
+        .get() ?? null
+    )
   }
 
   async createReviewRun(input: CreateReviewRunInput): Promise<ReviewRun> {

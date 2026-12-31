@@ -1,4 +1,5 @@
 import type { AgentRunInput } from './agent'
+import type { RepositoryModel, SetRepositoryModelInput } from './api'
 import type { PullRequestEvent, PullRequestPolicyInput } from './events'
 import type {
   CheckConclusion,
@@ -132,7 +133,11 @@ export interface ReviewStore {
     installationId: number
     fullName: string
     private: boolean
-  }): Promise<void>
+  }): Promise<RepositoryModel>
+  listRepositoryModels(): Promise<RepositoryModel[]>
+  setRepositoryModel(
+    input: SetRepositoryModelInput,
+  ): Promise<RepositoryModel | null>
 
   createReviewRun(input: CreateReviewRunInput): Promise<ReviewRun>
   getReviewRun(id: string): Promise<ReviewRun | null>

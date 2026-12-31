@@ -6,6 +6,7 @@ import {
   type AuditActor,
   auditActorSchema,
   type GitHubGateway,
+  setRepositoryModelInputSchema,
 } from '@randbemerkung/core'
 import {
   normalizeInstallationWebhook,
@@ -183,6 +184,19 @@ export function createApp(deps: AppDependencies): Hono<AuditActorEnv> {
   })
 
   app.get('/api/models', async (c) => c.json(await service.getModels()))
+
+  app.get('/api/repository-models', async (c) =>
+    c.json({ repositories: await service.listRepositoryModels() }),
+  )
+
+  app.put('/api/repository-models', async (c) => {
+    const input = setRepositoryModelInputSchema.parse(await readJson(c))
+    const repository = await service.setRepositoryModel(input, getAuditActor(c))
+    if (!repository) {
+      throw new HTTPException(404, { message: 'Repository unavailable' })
+    }
+    return c.json({ repository })
+  })
 
   app.post('/api/demo/simulate', async (c) => {
     if (config.mode !== 'demo') {

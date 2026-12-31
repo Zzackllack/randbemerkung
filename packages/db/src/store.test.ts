@@ -58,3 +58,50 @@ it('reuses the latest recorded check only in the same installation, PR, head and
     'other-0',
   )
 })
+
+it('keeps models on rename, clears them on transfer and rejects stale writes', async (t) => {
+  const opened = openDatabase(':memory:')
+  t.after(() => opened.close())
+  const store = createReviewStore(opened.db)
+  for (const id of [42, 43]) {
+    await store.upsertInstallation({
+      id,
+      accountLogin: 'acme',
+      accountType: 'Organization',
+    })
+    await store.setInstallationAllowed(id, true)
+  }
+  const repo = {
+    id: 100,
+    installationId: 42,
+    fullName: 'acme/widgets',
+    private: true,
+  }
+  const choice = { installationId: 42, repositoryId: 100, model: 'go-special' }
+  assert.equal((await store.saveRepository(repo)).model, null)
+  assert.deepEqual(await store.setRepositoryModel(choice), {
+    ...choice,
+    fullName: repo.fullName,
+  })
+  const renamed = await store.saveRepository({
+    ...repo,
+    fullName: 'acme/tools',
+  })
+  assert.deepEqual(renamed, { ...choice, fullName: 'acme/tools' })
+
+  // A new repo can reuse the old name without inheriting the old policy.
+  const replacement = await store.saveRepository({ ...repo, id: 101 })
+  assert.equal(replacement.model, null)
+  assert.deepEqual(await store.listRepositoryModels(), [renamed, replacement])
+  const transferred = await store.saveRepository({
+    ...repo,
+    installationId: 43,
+    fullName: 'other/tools',
+  })
+  assert.equal(transferred.model, null)
+  assert.equal(await store.setRepositoryModel(choice), null)
+  assert.deepEqual(await store.listRepositoryModels(), [
+    replacement,
+    transferred,
+  ])
+})

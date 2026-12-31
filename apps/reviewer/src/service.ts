@@ -13,6 +13,7 @@ import {
   type OverviewDto,
   type PullRequestEvent,
   REVIEW_SETTINGS_DEFAULTS,
+  type RepositoryModel,
   ReviewFailure,
   type ReviewResult,
   type ReviewRun,
@@ -23,6 +24,7 @@ import {
   type RunPatch,
   reviewResultSchema,
   reviewSettingsSchema,
+  type SetRepositoryModelInput,
 } from '@randbemerkung/core'
 import type { InstallationWebhookEvent } from '@randbemerkung/github'
 import { ReviewCheck } from './check'
@@ -116,6 +118,24 @@ export class ReviewService {
     return this.store.listInstallations()
   }
 
+  async listRepositoryModels(): Promise<RepositoryModel[]> {
+    return this.store.listRepositoryModels()
+  }
+
+  async setRepositoryModel(
+    input: SetRepositoryModelInput,
+    actor?: AuditActor,
+  ): Promise<RepositoryModel | null> {
+    const repository = await this.store.setRepositoryModel(input)
+    if (repository) {
+      this.logger.info('repository_model_updated', {
+        ...repository,
+        ...(actor ? { actor } : {}),
+      })
+    }
+    return repository
+  }
+
   async setInstallationAllowed(
     id: number,
     allowed: boolean,
@@ -156,7 +176,7 @@ export class ReviewService {
       return { status: 'ignored', reason: 'installation_not_allowed' }
     }
 
-    await this.store.saveRepository({
+    const repository = await this.store.saveRepository({
       id: event.repository.id,
       installationId: event.installationId,
       fullName: event.repository.fullName,
@@ -207,7 +227,7 @@ export class ReviewService {
       headSha: event.pullRequest.headSha,
       baseSha: event.pullRequest.baseSha,
       trigger: decision.action,
-      model: settings.defaultModel,
+      model: repository.model ?? settings.defaultModel,
     })
 
     this.logger.info('review_queued', {

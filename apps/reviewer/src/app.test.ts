@@ -11,7 +11,11 @@ import {
 import { createReviewStore, openDatabase } from '@randbemerkung/db'
 import { createApp } from './app'
 import type { DemoConfig } from './config'
-import { DEMO_INSTALLATION_ID, DEMO_REPOSITORY } from './demo'
+import {
+  DEMO_INSTALLATION_ID,
+  DEMO_REPOSITORY,
+  DEMO_REPOSITORY_ID,
+} from './demo'
 import type { Logger } from './logger'
 import type { ModelCatalog } from './models'
 import type { RunQueue } from './queue'
@@ -255,5 +259,68 @@ describe('dashboard API audit actor headers', () => {
       const response = await request
       assert.equal(response.status, 503)
     }
+  })
+})
+
+describe('repository model API', () => {
+  it('scopes changes to known repositories on allowed installations and audits the actor', async (t) => {
+    const { app, service, logs } = createTestApp(t)
+    await service.ensureDemoInstallation()
+    await service.simulateDemoPullRequest()
+    const path = '/api/repository-models'
+    const list = async () =>
+      (await app.request(path, { headers: authHeaders() })).json()
+    const save = (
+      body: unknown,
+      headers: Record<string, string> = authHeaders(actorHeaders),
+    ) =>
+      app.request(path, {
+        method: 'PUT',
+        headers,
+        body: JSON.stringify(body),
+      })
+    const input = {
+      installationId: DEMO_INSTALLATION_ID,
+      repositoryId: DEMO_REPOSITORY_ID,
+      model: 'provider/model-v2',
+    }
+    const repository = { ...input, fullName: DEMO_REPOSITORY }
+
+    assert.equal((await app.request(path)).status, 401)
+    assert.equal((await save(input, actorHeaders)).status, 401)
+    for (const invalid of [
+      { ...input, model: 'bad model' },
+      { ...input, model: '' },
+      { ...input, model: undefined },
+      { ...input, installationId: -1 },
+      { ...input, repositoryId: 1.5 },
+      repository,
+    ]) {
+      assert.equal((await save(invalid)).status, 400)
+    }
+    assert.equal((await save({ ...input, repositoryId: 9999 })).status, 404)
+    assert.deepEqual(await list(), {
+      repositories: [{ ...repository, model: null }],
+    })
+    const saved = await save(input)
+    assert.equal(saved.status, 200)
+    assert.deepEqual(await saved.json(), { repository })
+    assert.deepEqual(await list(), { repositories: [repository] })
+    assert.deepEqual(
+      logs.find((log) => log.event === 'repository_model_updated')?.fields,
+      {
+        ...repository,
+        actor,
+      },
+    )
+    await service.setInstallationAllowed(DEMO_INSTALLATION_ID, false)
+    assert.deepEqual(await list(), { repositories: [] })
+    assert.equal((await save({ ...input, model: null })).status, 404)
+    await service.setInstallationAllowed(DEMO_INSTALLATION_ID, true)
+    assert.deepEqual(await list(), { repositories: [repository] })
+    assert.equal((await save({ ...input, model: null })).status, 200)
+    assert.deepEqual(await list(), {
+      repositories: [{ ...repository, model: null }],
+    })
   })
 })

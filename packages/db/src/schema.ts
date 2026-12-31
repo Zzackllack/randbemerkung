@@ -27,6 +27,7 @@ export const repositories = sqliteTable(
       .notNull()
       .references(() => installations.id, { onDelete: 'cascade' }),
     fullName: text('full_name').notNull(),
+    model: text('model'),
     private: integer('private', { mode: 'boolean' }).notNull().default(false),
     createdAt: text('created_at').notNull(),
     updatedAt: text('updated_at').notNull(),

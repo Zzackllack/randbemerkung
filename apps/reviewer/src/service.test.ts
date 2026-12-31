@@ -918,3 +918,52 @@ describe('ReviewService processing', () => {
     assert.deepEqual(await store.listRunIdsByStatus('queued'), [outcome.runId])
   })
 })
+
+it('snapshots the repository model at ingestion and keeps retries on the original request', async (t) => {
+  const { service, runner } = createTestContext(t, () => requestChangesResult)
+  await allowInstallation(service)
+  const event = makeEvent()
+  const enqueue = async (headSha: string, repository = event.repository) => {
+    const result = await service.handlePullRequestEvent({
+      ...event,
+      repository,
+      pullRequest: { ...event.pullRequest, headSha },
+    })
+    assert.equal(result.status, 'queued')
+    const run = await service.getRun(result.runId)
+    assert.ok(run)
+    return run
+  }
+  const target = {
+    repositoryId: event.repository.id,
+    installationId: event.installationId,
+  }
+  assert.equal((await enqueue('first')).model, 'demo-model')
+  await service.setRepositoryModel({ ...target, model: 'go-special' })
+  const queued = await enqueue('second')
+  assert.equal(queued.model, 'go-special')
+  await service.updateSettings({
+    ...(await service.getSettings()),
+    defaultModel: 'go-new',
+  })
+  assert.equal(
+    (
+      await enqueue('other', {
+        ...event.repository,
+        id: 101,
+        fullName: 'acme/other',
+      })
+    ).model,
+    'go-new',
+  )
+  assert.equal((await enqueue('third')).model, 'go-special')
+  await service.setRepositoryModel({ ...target, model: null })
+  assert.equal((await enqueue('fourth')).model, 'go-new')
+
+  runner.effectiveModel = 'go-fallback'
+  const completed = await service.processRun(queued.id)
+  assert.equal(completed?.status, 'completed')
+  assert.equal(runner.inputs[0]?.model, 'go-special')
+  assert.equal(completed.effectiveModel, 'go-fallback')
+  assert.equal((await service.createRetry(queued.id))?.model, 'go-special')
+})

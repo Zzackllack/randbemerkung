@@ -2,6 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import { buildReviewInstructions } from '@randbemerkung/agent'
 import {
   type AgentRunner,
+  type AuditActor,
   type CreateReviewRunInput,
   checkConclusionForRun,
   evaluatePullRequestPolicy,
@@ -97,12 +98,16 @@ export class ReviewService {
     return this.store.getSettings(this.defaultSettings())
   }
 
-  async updateSettings(input: unknown): Promise<ReviewSettings> {
+  async updateSettings(
+    input: unknown,
+    actor?: AuditActor,
+  ): Promise<ReviewSettings> {
     const settings = reviewSettingsSchema.parse(input)
     await this.store.saveSettings(settings)
     this.logger.info('settings_updated', {
       defaultModel: settings.defaultModel,
       checkName: settings.checkName,
+      ...(actor ? { actor } : {}),
     })
     return settings
   }
@@ -114,8 +119,9 @@ export class ReviewService {
   async setInstallationAllowed(
     id: number,
     allowed: boolean,
+    actor?: AuditActor,
   ): Promise<Installation | null> {
-    return this.access.setAllowed(id, allowed)
+    return this.access.setAllowed(id, allowed, actor)
   }
 
   async handleInstallationEvent(
@@ -126,6 +132,7 @@ export class ReviewService {
 
   async handlePullRequestEvent(
     event: PullRequestEvent,
+    actor?: AuditActor,
   ): Promise<IngestionOutcome> {
     const installation = await this.store.upsertInstallation({
       id: event.installationId,
@@ -138,6 +145,7 @@ export class ReviewService {
       repo: event.repository.fullName,
       pr: event.pullRequest.number,
       action: event.action,
+      ...(actor ? { actor } : {}),
     }
 
     if (!canReview(installation)) {
@@ -378,7 +386,10 @@ export class ReviewService {
     }
   }
 
-  async createRetry(runId: string): Promise<ReviewRun | null> {
+  async createRetry(
+    runId: string,
+    actor?: AuditActor,
+  ): Promise<ReviewRun | null> {
     const source = await this.store.getReviewRun(runId)
     if (!source) return null
     const settings = await this.store.getSettings(this.defaultSettings())
@@ -400,6 +411,7 @@ export class ReviewService {
       runId: run.id,
       repo: run.repoFullName,
       pr: run.prNumber,
+      ...(actor ? { actor } : {}),
     })
     return run
   }
@@ -462,6 +474,7 @@ export class ReviewService {
 
   async simulateDemoPullRequest(
     input: DemoSimulateInput = {},
+    actor?: AuditActor,
   ): Promise<IngestionOutcome> {
     if (this.config.mode !== 'demo') {
       throw new Error('Demo mode is disabled')
@@ -495,7 +508,7 @@ export class ReviewService {
         htmlUrl: `https://github.com/${DEMO_REPOSITORY}/pull/${prNumber}`,
       },
     }
-    return this.handlePullRequestEvent(event)
+    return this.handlePullRequestEvent(event, actor)
   }
 }
 

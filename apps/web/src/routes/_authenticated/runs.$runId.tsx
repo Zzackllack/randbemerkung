@@ -12,12 +12,14 @@ import {
   FileText,
   RefreshCw,
 } from 'lucide-react'
+import { useActor } from '@/components/auth-context'
 import {
   CheckConclusionBadge,
   RunStatusBadge,
   SeverityBadge,
   VerdictBadge,
 } from '@/components/badges'
+import { displayError } from '@/lib/errors'
 import {
   formatDateTime,
   formatDuration,
@@ -29,7 +31,7 @@ import {
 import { runQueryOptions } from '@/lib/queries'
 import { retryRun } from '@/server/functions'
 
-export const Route = createFileRoute('/runs/$runId')({
+export const Route = createFileRoute('/_authenticated/runs/$runId')({
   head: () => ({
     meta: [{ title: 'Review run · Randbemerkung' }],
   }),
@@ -39,6 +41,8 @@ export const Route = createFileRoute('/runs/$runId')({
 })
 
 function RunDetailPage() {
+  const actor = useActor()
+  const canAdmin = actor.role === 'admin'
   const { runId } = Route.useParams()
   const run = useSuspenseQuery(runQueryOptions(runId)).data
   const queryClient = useQueryClient()
@@ -99,19 +103,25 @@ function RunDetailPage() {
           </div>
 
           <div className="flex shrink-0 flex-wrap gap-2">
-            <button
-              type="button"
-              className="btn"
-              disabled={isActive || retry.isPending}
-              onClick={() => retry.mutate()}
-            >
-              {retry.isPending ? (
-                <RefreshCw aria-hidden="true" className="size-4 animate-spin" />
-              ) : (
-                <RefreshCw aria-hidden="true" className="size-4" />
-              )}
-              Retry review
-            </button>
+            {canAdmin ? (
+              <button
+                type="button"
+                className="btn"
+                disabled={isActive || retry.isPending}
+                aria-busy={retry.isPending}
+                onClick={() => retry.mutate()}
+              >
+                {retry.isPending ? (
+                  <RefreshCw
+                    aria-hidden="true"
+                    className="size-4 animate-spin"
+                  />
+                ) : (
+                  <RefreshCw aria-hidden="true" className="size-4" />
+                )}
+                Retry review
+              </button>
+            ) : null}
             <a href={pullUrl} target="_blank" rel="noreferrer" className="btn">
               <ExternalLink aria-hidden="true" className="size-4" />
               Open PR
@@ -130,10 +140,11 @@ function RunDetailPage() {
           </div>
         </div>
         {retry.isError ? (
-          <p className="mt-4 rounded-lg bg-bad-soft px-3 py-2 text-sm text-bad">
-            {retry.error instanceof Error
-              ? retry.error.message
-              : 'Could not queue a retry.'}
+          <p
+            role="alert"
+            className="mt-4 rounded-lg bg-bad-soft px-3 py-2 text-sm text-bad"
+          >
+            {displayError(retry.error, 'Could not queue a retry.')}
           </p>
         ) : null}
       </header>

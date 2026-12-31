@@ -1,11 +1,16 @@
+import { useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import {
   GitPullRequest,
   LayoutDashboard,
+  LogOut,
   Settings,
   ShieldCheck,
 } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { type ReactNode, useState } from 'react'
+import { authClient } from '@/lib/auth-client'
+import { displayError } from '@/lib/errors'
+import type { Actor } from '@/server/authz'
 
 const navigation = [
   { to: '/', label: 'Overview', icon: LayoutDashboard, exact: true },
@@ -19,7 +24,13 @@ const navigation = [
   { to: '/settings', label: 'Settings', icon: Settings, exact: false },
 ] as const
 
-export function AppShell({ children }: { children: ReactNode }) {
+export function AppShell({
+  actor,
+  children,
+}: {
+  actor: Actor
+  children: ReactNode
+}) {
   return (
     <div className="flex min-h-screen flex-col lg:flex-row">
       <aside className="hidden w-64 shrink-0 flex-col border-r border-line bg-surface/75 backdrop-blur-sm lg:sticky lg:top-0 lg:flex lg:h-screen">
@@ -40,14 +51,18 @@ export function AppShell({ children }: { children: ReactNode }) {
             </Link>
           ))}
         </nav>
-        <div className="m-4 border-l-2 border-accent pl-3 text-xs leading-relaxed text-muted">
-          A marginal note on every pull request.
+        <div className="space-y-3 p-4">
+          <SessionBox actor={actor} />
+          <div className="border-l-2 border-accent pl-3 text-xs leading-relaxed text-muted">
+            A marginal note on every pull request.
+          </div>
         </div>
       </aside>
 
       <header className="border-b border-line bg-surface/85 px-4 py-3 backdrop-blur-sm lg:hidden">
         <div className="flex items-center justify-between gap-4">
           <Brand compact />
+          <SessionBox actor={actor} compact />
         </div>
         <nav
           aria-label="Main navigation"
@@ -76,6 +91,111 @@ export function AppShell({ children }: { children: ReactNode }) {
           {children}
         </div>
       </main>
+    </div>
+  )
+}
+
+function SessionBox({
+  actor,
+  compact = false,
+}: {
+  actor: Actor
+  compact?: boolean
+}) {
+  const queryClient = useQueryClient()
+  const [signingOut, setSigningOut] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  async function signOut() {
+    if (signingOut) return
+    setSigningOut(true)
+    setError(null)
+    try {
+      const result = await authClient.signOut()
+      if (result?.error) {
+        setError(result.error.message ?? 'Could not sign out.')
+        return
+      }
+      queryClient.clear()
+      window.location.assign('/login')
+    } catch (caught) {
+      setError(displayError(caught, 'Could not sign out.'))
+    } finally {
+      setSigningOut(false)
+    }
+  }
+
+  if (compact) {
+    return (
+      <div className="flex min-w-0 flex-col items-end gap-1">
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="truncate text-xs text-muted" title={actor.email}>
+            {actor.email}
+          </span>
+          <span
+            className={
+              actor.role === 'admin'
+                ? 'badge badge-accent'
+                : 'badge badge-neutral'
+            }
+          >
+            {actor.role}
+          </span>
+          <button
+            type="button"
+            className="btn btn-sm btn-ghost px-2"
+            disabled={signingOut}
+            aria-busy={signingOut}
+            onClick={() => void signOut()}
+            aria-label="Sign out"
+            title="Sign out"
+          >
+            <LogOut aria-hidden="true" className="size-4" />
+          </button>
+        </div>
+        {error ? (
+          <p role="alert" className="text-xs text-bad">
+            {error}
+          </p>
+        ) : null}
+      </div>
+    )
+  }
+
+  return (
+    <div className="rounded-xl border border-line bg-surface p-3">
+      <p className="truncate text-sm font-medium text-ink" title={actor.email}>
+        {actor.name || actor.email}
+      </p>
+      <p className="mt-0.5 truncate text-xs text-muted" title={actor.email}>
+        {actor.email}
+      </p>
+      <div className="mt-2 flex items-center justify-between gap-2">
+        <span
+          className={
+            actor.role === 'admin'
+              ? 'badge badge-accent'
+              : 'badge badge-neutral'
+          }
+        >
+          {actor.role}
+        </span>
+        <button
+          type="button"
+          className="btn btn-sm"
+          disabled={signingOut}
+          aria-busy={signingOut}
+          onClick={() => void signOut()}
+        >
+          <LogOut aria-hidden="true" className="size-3.5" />
+          {signingOut ? 'Signing out…' : 'Sign out'}
+        </button>
+      </div>
+      {error ? (
+        <p role="alert" className="mt-2 text-xs text-bad">
+          {error}
+        </p>
+      ) : null}
     </div>
   )
 }

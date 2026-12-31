@@ -13,6 +13,7 @@ import {
 import { ChevronDown, ChevronsUpDown, ChevronUp, Search, X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { z } from 'zod'
+import { useActor } from '@/components/auth-context'
 import { RunStatusBadge, VerdictBadge } from '@/components/badges'
 import { formatDateTime, formatModel } from '@/lib/format'
 import { runsQueryOptions } from '@/lib/queries'
@@ -112,7 +113,7 @@ const columns: Array<ColumnDef<RunTableFeatures, ReviewRunSummaryDto>> = [
   },
 ]
 
-export const Route = createFileRoute('/runs/')({
+export const Route = createFileRoute('/_authenticated/runs/')({
   validateSearch: (search): RunsSearch => runsSearchSchema.parse(search),
   head: () => ({
     meta: [{ title: 'Reviews · Randbemerkung' }],
@@ -123,6 +124,8 @@ export const Route = createFileRoute('/runs/')({
 })
 
 function RunsPage() {
+  const actor = useActor()
+  const isAdmin = actor.role === 'admin'
   const runs = useSuspenseQuery(runsQueryOptions()).data
   const search = Route.useSearch()
   const navigate = useNavigate()
@@ -253,8 +256,9 @@ function RunsPage() {
           <div className="px-6 py-14 text-center">
             <p className="font-display text-2xl text-ink">No reviews yet</p>
             <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-muted">
-              Start the reviewer in demo mode and simulate a pull request, or
-              open a PR on an allowed installation in production.
+              {isAdmin
+                ? 'Start the reviewer in demo mode and simulate a pull request, or open a PR on an allowed installation in production.'
+                : 'Open a PR on an allowed installation to start the first review, or ask an administrator to simulate a demo run.'}
             </p>
             <Link to="/" className="btn btn-primary mt-5">
               Go to overview

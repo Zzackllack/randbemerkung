@@ -138,3 +138,14 @@ export const apiErrorSchema = z.object({
   error: z.string(),
   details: z.unknown().optional(),
 })
+
+export const auditActorSchema = z.object({
+  id: z.string().trim().min(1).max(128),
+  email: z.email(),
+  role: z.enum(['admin', 'viewer']),
+})
+export type AuditActor = z.infer<typeof auditActorSchema>
+
+export const AUDIT_ACTOR_ID_HEADER = 'x-randbemerkung-actor-id'
+export const AUDIT_ACTOR_EMAIL_HEADER = 'x-randbemerkung-actor-email'
+export const AUDIT_ACTOR_ROLE_HEADER = 'x-randbemerkung-actor-role'

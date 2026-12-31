@@ -16,18 +16,25 @@ GitHub ──webhook──▶ apps/reviewer (Hono)
                        ├─▶ anchorFindings (core, pure)
                        └─▶ submitReview + writeCheckRun
                        │
-apps/web (TanStack Start) ──server functions──▶ /api/* (bearer token)
+apps/web (TanStack Start) ──auth DB (SQLite) + Better Auth at /api/auth/*
+   │  session + role middleware on every dashboard Start server function
+   └─server functions (+ actor headers)──▶ /api/* (bearer token)
 ```
 
 The reviewer backend and dashboard are deliberately separate deployables:
 
 - `apps/reviewer` owns the GitHub App private key, installation tokens, the
-  database and review state. Its `/api/*` routes are protected by
+  reviewer database and review state. Its `/api/*` routes are protected by
   `DASHBOARD_API_TOKEN`; `/webhooks/github` is public but signature-checked.
-- `apps/web` is a TanStack Start app whose server functions act as a BFF. The
-  browser never receives `REVIEWER_API_TOKEN`; it only calls Start server
-  functions. In production the UI should sit behind Authentik or equivalent
-  forward-auth on NetBird.
+- `apps/web` is a TanStack Start app whose server functions act as a BFF and
+  which owns its own user auth. It uses Better Auth 1.7 with the official
+  TanStack Start integration and a separate SQLite auth DB (`AUTH_DATABASE_PATH`,
+  `/data/auth.db` in containers, `apps/web/data/auth.db` locally from the repo root). The browser never
+  receives `REVIEWER_API_TOKEN`; it only calls Start server functions. Only
+  signed-in, allowlisted users reach those functions; there is no reliance on
+  reverse-proxy auth headers (`X-Forwarded-User` is never trusted). Authentik
+  can serve as the OIDC IdP, and a reverse proxy/TLS terminator can still sit
+  in front of the web app.
 
 ## Package boundaries
 
@@ -48,6 +55,8 @@ gateway/runner.
 
 ## Data model
 
+Reviewer DB (`DATABASE_PATH`):
+
 | Table             | Purpose                                                                                                                                                             |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `installations`   | GitHub App installation ID, account login/type, lifecycle state (`active`, `suspended`, `deleted`) and `allowed` flag (default false)                               |
@@ -55,6 +64,24 @@ gateway/runner.
 | `review_runs`     | One row per review attempt: repo/PR metadata, trigger, head/base SHA, status, requested and effective models, verdict, summary, check/review IDs, error, timestamps |
 | `review_findings` | Findings per run: path, line/startLine, side, severity, body, and whether they were anchored inline                                                                 |
 | `settings`        | JSON-encoded `ReviewSettings` under key `review_settings`                                                                                                           |
+
+Web auth DB (`AUTH_DATABASE_PATH`, separate SQLite file and `web-auth` volume;
+schema in `apps/web/src/server/auth-schema.ts`, migrations in
+`apps/web/drizzle`, applied at startup by the Nitro plugin
+`src/server/startup-plugin.ts`):
+
+| Table          | Purpose                                                                                            |
+| -------------- | -------------------------------------------------------------------------------------------------- |
+| `user`         | Account email, verified flag and mapped GitHub login (roles are env-derived, not stored in the DB) |
+| `session`      | Server-side sessions with expiry, IP/user agent and token; 7 d expiry, 1 d updateAge               |
+| `account`      | Provider accounts (OIDC/GitHub/local password hash), tokens and provider-scoped IDs                |
+| `verification` | Short-lived verification tokens/records for auth flows                                             |
+
+Sessions are opaque cookies (httpOnly, SameSite=Lax, Secure when the base URL is
+https, `cookieCache` disabled). Backups of the `web-auth` volume hold users,
+sessions and password hashes; back it up separately from and together with the
+reviewer volume, stopping the container or using SQLite's online backup so the
+database and its `-wal`/`-shm` companions are consistent.
 
 Run lifecycle:
 
@@ -206,7 +233,39 @@ protection. The failure path records a published review ID when available.
   work. Demo mode creates one allowed demo installation for local UX.
 - Fork PRs are skipped by default because a review agent executes commands in
   its runtime. Enabling them is an explicit settings choice.
-- The dashboard API compares bearer tokens with `timingSafeEqual`.
+- The dashboard API compares bearer tokens with `timingSafeEqual`; if no
+  token is configured every `/api/*` route fails closed with 503 rather than
+  exposing an unauthenticated demo API.
+- Web access is default-deny: only allowlisted emails, email domains or GitHub
+  logins (and admin emails) can sign in. Public self-signup and email/password
+  signup are disabled; provider emails must be verified, and account linking is
+  limited to verified emails. OIDC uses discovery JWKS/nonce verification and
+  PKCE; GitHub OAuth requires a separate OAuth App, never the reviewer App.
+  Local admin creation is a CLI-only bootstrap requiring
+  `AUTH_LOCAL_ADMIN_ENABLED=true` and an email in `AUTH_ADMIN_EMAILS`.
+- Effective roles (admin/viewer) are recomputed from env on every request via
+  `requireUser`/`requireAdmin` and actor resolution, so removing a user from an
+  allowlist or admin list takes effect immediately on existing sessions and
+  after restart. Every dashboard server function in `src/server/functions.ts`
+  checks session and role (401 anonymous, 403 authenticated but
+  denied/insufficient role); auth-state and login-options bootstrap functions
+  are intentionally public. Better Auth's admin plugin is not mounted, so there
+  are no DB-role-authorized `/api/auth/admin/*` endpoints; the local admin
+  credential is inserted server-side by the CLI, and client endpoints cannot set
+  `githubLogin` or `emailVerified`. CSRF origin checks and trusted origins stay
+  enabled; production config requires https URLs and a persistent DB and fails
+  fast (exit 1) on missing secret, base URL, auth method, access rule, partial
+  provider config, reserved provider IDs, or a method/rule combination that
+  cannot authenticate anyone. Better Auth's built-in in-memory rate limiter is
+  disabled because Fetch requests lack a trustworthy client IP; rate-limit the
+  login route at the TLS proxy/IdP. Env auth config loads at server start, so
+  changes require a restart and existing DB sessions are rechecked.
+- The reviewer never treats web actor headers as authentication:
+  `x-randbemerkung-actor-id` / `-email` / `-role` are optional metadata,
+  validated by the reviewer (invalid/partial returns 400) and included in
+  structured audit logs for settings updates, installation allowlist changes,
+  retries and demo simulation/ingestion. Reviewer `/api/*` stays
+  bearer-token-only and private.
 - Secrets are validated at boot in production mode; missing App credentials,
   invalid/encrypted/non-RSA private keys, weak or duplicated secrets, or missing
   agent runner settings throw `ConfigError` and the process exits without
@@ -234,3 +293,20 @@ protection. The failure path records a published review ID when available.
 - Server functions are declared in `src/server/functions.ts` and dynamically
   import `src/server/reviewer.server.ts` inside handlers to keep server-only
   code out of the client bundle.
+- Auth is wired through the official Better Auth TanStack Start integration:
+  handler at `src/routes/api/auth/$.ts`, `tanstackStartCookies()` plugin last,
+  client at `src/lib/auth-client.ts`, server-only config at
+  `src/server/auth.ts`. The root route loads auth state with
+  `Cache-Control: private, no-store`; the `_authenticated` pathless layout
+  redirects anonymous or denied browser navigation to `/login?redirect=...`.
+  The login page only accepts same-origin relative redirect paths (rejecting
+  normalized protocol-relative paths, encoded separators, backslashes, control
+  chars and login-loop targets). The app shell shows user email/role and checks
+  sign-out failures before clearing caches and navigating away. Every dashboard
+  server function uses `requireUser` (reads) or `requireAdmin` (retryRun,
+  setInstallationAllowed, saveSettings, simulatePr) middleware and returns
+  thrown HTTP `Response` 401 or 403 errors; authenticated responses carry
+  `Cache-Control: private, no-store`. Query and mutation error handling redirects
+  expired/denied sessions to `/login`, and the error boundary distinguishes auth
+  failures from backend connection errors. Client bundles contain no server auth
+  modules or secrets.

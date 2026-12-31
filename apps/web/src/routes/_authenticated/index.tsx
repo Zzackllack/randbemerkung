@@ -15,12 +15,14 @@ import {
   Sparkles,
 } from 'lucide-react'
 import { useState } from 'react'
+import { useActor } from '@/components/auth-context'
 import { ModeBadge, RunStatusBadge, VerdictBadge } from '@/components/badges'
+import { displayError } from '@/lib/errors'
 import { formatDateTime, formatModel } from '@/lib/format'
 import { overviewQueryOptions } from '@/lib/queries'
 import { simulatePr } from '@/server/functions'
 
-export const Route = createFileRoute('/')({
+export const Route = createFileRoute('/_authenticated/')({
   head: () => ({
     meta: [{ title: 'Overview · Randbemerkung' }],
   }),
@@ -30,6 +32,8 @@ export const Route = createFileRoute('/')({
 })
 
 function OverviewPage() {
+  const actor = useActor()
+  const isAdmin = actor.role === 'admin'
   const overview = useSuspenseQuery(overviewQueryOptions()).data
   const queryClient = useQueryClient()
   const navigate = useNavigate()
@@ -56,9 +60,7 @@ function OverviewPage() {
       )
     },
     onError: (error) => {
-      setSimulateNotice(
-        error instanceof Error ? error.message : 'Could not simulate a PR.',
-      )
+      setSimulateNotice(displayError(error, 'Could not simulate a PR.'))
     },
   })
 
@@ -77,11 +79,12 @@ function OverviewPage() {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <ModeBadge mode={runtime.mode} />
-          {runtime.mode === 'demo' ? (
+          {runtime.mode === 'demo' && isAdmin ? (
             <button
               type="button"
               className="btn btn-primary"
               disabled={simulate.isPending}
+              aria-busy={simulate.isPending}
               onClick={() => {
                 setSimulateNotice(null)
                 simulate.mutate()
@@ -99,7 +102,7 @@ function OverviewPage() {
       </header>
 
       {simulateNotice ? (
-        <div className="card border-bad/40 p-4 text-sm text-bad">
+        <div role="alert" className="card border-bad/40 p-4 text-sm text-bad">
           {simulateNotice}
         </div>
       ) : null}
@@ -175,7 +178,9 @@ function OverviewPage() {
               <p className="font-display text-xl text-ink">No reviews yet</p>
               <p className="mx-auto mt-1 max-w-sm text-sm text-muted">
                 {runtime.mode === 'demo'
-                  ? 'Simulate a pull request to see the pipeline in action.'
+                  ? isAdmin
+                    ? 'Simulate a pull request to see the pipeline in action.'
+                    : 'No reviews yet. An administrator can simulate a demo pull request.'
                   : 'Open a pull request on an allowed installation to start the first review.'}
               </p>
             </div>

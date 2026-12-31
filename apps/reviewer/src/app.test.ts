@@ -1,0 +1,259 @@
+import assert from 'node:assert/strict'
+import { describe, it, type TestContext } from 'node:test'
+import {
+  type AgentRunner,
+  AUDIT_ACTOR_EMAIL_HEADER,
+  AUDIT_ACTOR_ID_HEADER,
+  AUDIT_ACTOR_ROLE_HEADER,
+  type GitHubGateway,
+  REVIEW_SETTINGS_DEFAULTS,
+} from '@randbemerkung/core'
+import { createReviewStore, openDatabase } from '@randbemerkung/db'
+import { createApp } from './app'
+import type { DemoConfig } from './config'
+import { DEMO_INSTALLATION_ID, DEMO_REPOSITORY } from './demo'
+import type { Logger } from './logger'
+import type { ModelCatalog } from './models'
+import type { RunQueue } from './queue'
+import { ReviewService } from './service'
+
+const config: DemoConfig = {
+  mode: 'demo',
+  host: '127.0.0.1',
+  port: 8790,
+  databasePath: ':memory:',
+  dashboardApiToken: 'dashboard-token-123456',
+  agentTimeoutMs: 5000,
+  defaultModel: 'demo-model',
+  checkName: 'Randbemerkung',
+  availableModels: [],
+  demoDelayMs: 0,
+}
+
+const actor = {
+  id: 'user-1',
+  email: 'admin@example.com',
+  role: 'admin' as const,
+}
+
+const actorHeaders = {
+  [AUDIT_ACTOR_ID_HEADER]: actor.id,
+  [AUDIT_ACTOR_EMAIL_HEADER]: actor.email,
+  [AUDIT_ACTOR_ROLE_HEADER]: actor.role,
+}
+
+function createTestApp(
+  t: TestContext,
+  configOverrides: Partial<DemoConfig> = {},
+) {
+  const testConfig: DemoConfig = { ...config, ...configOverrides }
+  const opened = openDatabase(':memory:')
+  t.after(() => opened.close())
+  const store = createReviewStore(
+    opened.db,
+    () => new Date('2026-01-01T00:00:00.000Z'),
+  )
+  const logs: Array<{
+    level: string
+    event: string
+    fields?: Record<string, unknown>
+  }> = []
+  const logger: Logger = {
+    info: (event, fields) => logs.push({ level: 'info', event, fields }),
+    warn: (event, fields) => logs.push({ level: 'warn', event, fields }),
+    error: (event, fields) => logs.push({ level: 'error', event, fields }),
+  }
+  const modelCatalog: ModelCatalog = {
+    async getCatalog() {
+      return {
+        models: [{ id: 'demo-model', label: 'demo-model' }],
+        source: 'configured' as const,
+      }
+    },
+  }
+  let idCounter = 0
+  const service = new ReviewService({
+    store,
+    github: {} as GitHubGateway,
+    runner: { name: 'fake-agent' } as AgentRunner,
+    modelCatalog,
+    config: testConfig,
+    logger,
+    now: () => new Date('2026-01-01T00:00:00.000Z'),
+    newId: () => `run-${++idCounter}`,
+  })
+  const enqueued: string[] = []
+  const app = createApp({
+    config: testConfig,
+    service,
+    queue: {
+      enqueue: (id: string) => enqueued.push(id),
+    } as unknown as RunQueue,
+    github: {} as GitHubGateway,
+    logger,
+  })
+  return { app, service, store, logs, enqueued }
+}
+
+function authHeaders(extra: Record<string, string> = {}) {
+  return {
+    authorization: 'Bearer dashboard-token-123456',
+    'content-type': 'application/json',
+    ...extra,
+  }
+}
+
+describe('dashboard API audit actor headers', () => {
+  it('forwards actor metadata to mutations and audit logs', async (t) => {
+    const { app, service, store, logs, enqueued } = createTestApp(t)
+
+    await service.handleInstallationEvent({
+      action: 'created',
+      installationId: 42,
+      accountLogin: 'acme',
+      accountType: 'Organization',
+    })
+    await service.setInstallationAllowed(42, true)
+    await service.handleInstallationEvent({
+      action: 'created',
+      installationId: DEMO_INSTALLATION_ID,
+      accountLogin: 'demo-org',
+      accountType: 'Organization',
+    })
+    await service.setInstallationAllowed(DEMO_INSTALLATION_ID, true)
+    const source = await store.createReviewRun({
+      id: 'source-run',
+      installationId: 42,
+      repoFullName: 'acme/widgets',
+      prNumber: 7,
+      prTitle: 'Harden session checks',
+      prAuthor: 'dev',
+      headSha: 'head-sha-1',
+      baseSha: 'base-sha-1',
+      trigger: 'manual',
+      model: 'demo-model',
+    })
+    logs.length = 0
+
+    const patch = await app.request('/api/installations/42', {
+      method: 'PATCH',
+      headers: authHeaders(actorHeaders),
+      body: JSON.stringify({ allowed: false }),
+    })
+    assert.equal(patch.status, 200)
+    assert.deepEqual(
+      logs.find((entry) => entry.event === 'installation_allowlist_updated')
+        ?.fields?.actor,
+      actor,
+    )
+
+    await service.setInstallationAllowed(42, true)
+    logs.length = 0
+    const settings = await app.request('/api/settings', {
+      method: 'PUT',
+      headers: authHeaders(actorHeaders),
+      body: JSON.stringify(REVIEW_SETTINGS_DEFAULTS),
+    })
+    assert.equal(settings.status, 200)
+    assert.deepEqual(
+      logs.find((entry) => entry.event === 'settings_updated')?.fields?.actor,
+      actor,
+    )
+
+    logs.length = 0
+    const retry = await app.request(`/api/runs/${source.id}/retry`, {
+      method: 'POST',
+      headers: authHeaders(actorHeaders),
+    })
+    assert.equal(retry.status, 202)
+    assert.deepEqual(
+      logs.find((entry) => entry.event === 'review_retry_queued')?.fields
+        ?.actor,
+      actor,
+    )
+    assert.equal(enqueued.length, 1)
+
+    logs.length = 0
+    const simulate = await app.request('/api/demo/simulate', {
+      method: 'POST',
+      headers: authHeaders(actorHeaders),
+      body: JSON.stringify({ title: 'Validate request payloads at the edge' }),
+    })
+    assert.equal(simulate.status, 202)
+    const queued = logs.find((entry) => entry.event === 'review_queued')
+    assert.equal(queued?.fields?.repo, DEMO_REPOSITORY)
+    assert.deepEqual(queued?.fields?.actor, actor)
+  })
+
+  it('rejects invalid or partial actor headers without weakening bearer auth', async (t) => {
+    const { app } = createTestApp(t)
+    const body = JSON.stringify(REVIEW_SETTINGS_DEFAULTS)
+
+    const noToken = await app.request('/api/settings', {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json', ...actorHeaders },
+      body,
+    })
+    assert.equal(noToken.status, 401)
+
+    const wrongToken = await app.request('/api/settings', {
+      method: 'PUT',
+      headers: {
+        authorization: 'Bearer wrong-token',
+        'content-type': 'application/json',
+        [AUDIT_ACTOR_ID_HEADER]: 'not-an-email-role',
+      },
+      body,
+    })
+    assert.equal(wrongToken.status, 401)
+
+    for (const headers of [
+      { [AUDIT_ACTOR_ID_HEADER]: 'user-1' },
+      { ...actorHeaders, [AUDIT_ACTOR_ROLE_HEADER]: 'superadmin' },
+      {
+        ...actorHeaders,
+        [AUDIT_ACTOR_EMAIL_HEADER]: 'not-an-email-secret-value',
+      },
+    ]) {
+      const response = await app.request('/api/settings', {
+        method: 'PUT',
+        headers: authHeaders(headers),
+        body,
+      })
+      assert.equal(response.status, 400)
+      const text = await response.text()
+      assert.deepEqual(JSON.parse(text), { error: 'Invalid actor headers' })
+      assert.ok(!text.includes('not-an-email-secret-value'))
+      assert.ok(!text.includes('superadmin'))
+    }
+  })
+
+  it('keeps mutations working without actor headers', async (t) => {
+    const { app, logs } = createTestApp(t)
+
+    const response = await app.request('/api/settings', {
+      method: 'PUT',
+      headers: authHeaders(),
+      body: JSON.stringify(REVIEW_SETTINGS_DEFAULTS),
+    })
+    assert.equal(response.status, 200)
+    const entry = logs.find((log) => log.event === 'settings_updated')
+    assert.ok(entry)
+    assert.equal('actor' in (entry.fields ?? {}), false)
+  })
+
+  it('fails closed on /api/* when no dashboard token is configured', async (t) => {
+    const { app } = createTestApp(t, { dashboardApiToken: undefined })
+    for (const request of [
+      app.request('/api/overview'),
+      app.request('/api/settings', {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(REVIEW_SETTINGS_DEFAULTS),
+      }),
+    ]) {
+      const response = await request
+      assert.equal(response.status, 503)
+    }
+  })
+})

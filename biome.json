@@ -13,7 +13,8 @@
       "!**/.output",
       "!**/.tanstack",
       "!**/routeTree.gen.ts",
-      "!packages/db/drizzle/meta"
+      "!packages/db/drizzle/meta",
+      "!apps/web/drizzle/meta"
     ]
   },
   "formatter": {

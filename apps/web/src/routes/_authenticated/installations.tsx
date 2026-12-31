@@ -6,11 +6,13 @@ import {
 } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
 import { Building2, ShieldCheck, User } from 'lucide-react'
+import { useActor } from '@/components/auth-context'
+import { displayError } from '@/lib/errors'
 import { formatDateTime } from '@/lib/format'
 import { installationsQueryOptions } from '@/lib/queries'
 import { setInstallationAllowed } from '@/server/functions'
 
-export const Route = createFileRoute('/installations')({
+export const Route = createFileRoute('/_authenticated/installations')({
   head: () => ({
     meta: [{ title: 'Installations · Randbemerkung' }],
   }),
@@ -20,6 +22,8 @@ export const Route = createFileRoute('/installations')({
 })
 
 function InstallationsPage() {
+  const actor = useActor()
+  const canAdmin = actor.role === 'admin'
   const installations = useSuspenseQuery(installationsQueryOptions()).data
   const queryClient = useQueryClient()
 
@@ -45,6 +49,13 @@ function InstallationsPage() {
           suspension, you must approve the installation again.
         </p>
       </header>
+
+      {!canAdmin ? (
+        <p className="card px-4 py-3 text-sm text-muted">
+          Viewer access is read-only. An administrator can approve or revoke
+          installations.
+        </p>
+      ) : null}
 
       <section className="card findings-rule p-5">
         <div className="flex items-start gap-3">
@@ -84,6 +95,7 @@ function InstallationsPage() {
             <InstallationCard
               key={installation.id}
               installation={installation}
+              canAdmin={canAdmin}
               pending={
                 mutation.isPending && mutation.variables?.id === installation.id
               }
@@ -99,10 +111,11 @@ function InstallationsPage() {
       )}
 
       {mutation.isError ? (
-        <p className="rounded-lg bg-bad-soft px-3 py-2 text-sm text-bad">
-          {mutation.error instanceof Error
-            ? mutation.error.message
-            : 'Could not update the installation.'}
+        <p
+          role="alert"
+          className="rounded-lg bg-bad-soft px-3 py-2 text-sm text-bad"
+        >
+          {displayError(mutation.error, 'Could not update the installation.')}
         </p>
       ) : null}
     </div>
@@ -111,10 +124,12 @@ function InstallationsPage() {
 
 function InstallationCard({
   installation,
+  canAdmin,
   pending,
   onToggle,
 }: {
   installation: InstallationDto
+  canAdmin: boolean
   pending: boolean
   onToggle: () => void
 }) {
@@ -152,11 +167,12 @@ function InstallationCard({
           </p>
         </div>
       </div>
-      {inactive ? null : (
+      {inactive || !canAdmin ? null : (
         <button
           type="button"
           className={installation.allowed ? 'btn' : 'btn btn-primary'}
           disabled={pending}
+          aria-busy={pending}
           onClick={onToggle}
         >
           {pending

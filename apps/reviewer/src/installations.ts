@@ -1,4 +1,5 @@
 import type {
+  AuditActor,
   GitHubGateway,
   Installation,
   InstallationState,
@@ -49,7 +50,7 @@ export class InstallationAccess {
     }
   }
 
-  async setAllowed(id: number, allowed: boolean) {
+  async setAllowed(id: number, allowed: boolean, actor?: AuditActor) {
     const installation = await this.store.setInstallationAllowed(id, allowed)
     if (installation) {
       if (!canReview(installation)) this.cancel(id)
@@ -58,6 +59,7 @@ export class InstallationAccess {
         accountLogin: installation.accountLogin,
         allowed: installation.allowed,
         state: installation.state,
+        ...(actor ? { actor } : {}),
       })
     }
     return installation

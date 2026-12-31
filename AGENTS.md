@@ -18,7 +18,7 @@ check run. Project background: https://github.com/Zzackllack/Configs/issues/172
 ## Stack and layout
 
 - `pnpm` workspace with Node 24, TypeScript 7, Biome, Vitest-free `node:test` + `tsx`.
-- `apps/web`: TanStack Start (React 19, Vite 8, Nitro) + Router, Query, Form, Table v9, Pacer; Tailwind v4. Server functions call the backend through `src/server/reviewer.server.ts` (never expose the backend token to the browser).
+- `apps/web`: TanStack Start (React 19, Vite 8, Nitro) + Router, Query, Form, Table v9, Pacer; Tailwind v4; Better Auth 1.7 (official TanStack Start integration, Drizzle SQLite auth schema/migrations in `apps/web/drizzle`, separate `AUTH_DATABASE_PATH`). Server functions call the backend through `src/server/reviewer.server.ts` (never expose the backend token to the browser) and are protected by `requireUser`/`requireAdmin` middleware.
 - `apps/reviewer`: Hono HTTP service, GitHub webhook + dashboard API, in-process FIFO worker, Drizzle + SQLite store.
 - `packages/core`: domain schemas, DTOs, ports (`ReviewStore`, `GitHubGateway`, `AgentRunner`), diff anchoring, trigger policy.
 - `packages/db`: Drizzle schema, migrations, `SqliteReviewStore`.
@@ -31,17 +31,22 @@ check run. Project background: https://github.com/Zzackllack/Configs/issues/172
 
 ```sh
 pnpm install
+pnpm --filter @randbemerkung/web auth:create-admin --email admin@example.test
 pnpm dev                 # reviewer (8790) + web (3000)
 pnpm --filter @randbemerkung/reviewer test
 pnpm typecheck
 pnpm test
 pnpm check               # biome
 pnpm build               # runner + reviewer bundles + web .output
-pnpm verify              # check + typecheck + test + build
+pnpm verify              # check + typecheck + test + build + built web smoke
 pnpm db:generate
+pnpm --filter @randbemerkung/web auth:create-admin --email admin@example.test
+pnpm --filter @randbemerkung/web auth:db:generate
+pnpm --filter @randbemerkung/web test:built  # after web build
+pnpm --filter @randbemerkung/web smoke:docker  # optional Docker smoke
 ```
 
-Demo mode needs no credentials: copy `.env.example` to `.env`, run `pnpm dev`, open http://127.0.0.1:3000. Demo seeding and `Simulate pull request` are disabled in production.
+Demo mode needs no GitHub or model credentials: copy `.env.example` to `.env`, run `auth:create-admin` once (hidden password prompt, no plaintext password env), then `pnpm dev` and sign in at http://127.0.0.1:3000/login. Web auth is always on, including demo mode; the local web auth DB is `apps/web/data/auth.db` (`./data/auth.db` relative to `apps/web`; container `/data/auth.db` in the separate `web-auth` volume). Demo seeding and `Simulate pull request` are disabled in production.
 
 ## Code conventions
 
@@ -59,4 +64,4 @@ Demo mode needs no credentials: copy `.env.example` to `.env`, run `pnpm dev`, o
 - `apps/runner` builds a portable bridge for a dedicated Sysbox workspace. See `docs/agent-runner.md` for isolation and deployment. Use test doubles locally, never a personal workspace for reviews.
 - Slash commands, issue→PR, CVE scans and chat are out of scope for v1.
 - Same-head retries reuse a persisted check ID scoped by installation, repository, PR, SHA and configured name. See `docs/architecture.md` for recovery limits.
-- Web UI has no built-in user auth. Protect it with Authentik/reverse proxy in front of `apps/web`; the backend `/api/*` stays behind NetBird/token.
+- `apps/web` has app-level auth via Better Auth 1.7: OIDC (Authentik, Keycloak, Authelia, Entra ID, Google Workspace), optional GitHub OAuth with a separate OAuth App, and CLI-bootstrapped local admin; default-deny allowlists (emails, domains, GitHub logins, admin emails); verified emails only; public signup disabled. Roles (viewer/admin) are recomputed from env on every request via `requireUser`/`requireAdmin`, and every dashboard server function in `src/server/functions.ts` is protected (401/403; auth-state/login-options bootstrap functions are public). Better Auth's admin plugin is not mounted; local admin credentials are provisioned server-side by the CLI, and client endpoints cannot set `githubLogin`/`emailVerified`. The `web-auth` SQLite DB is separate from the reviewer DB and must be backed up with it. Reverse-proxy/forward-auth headers such as `X-Forwarded-User` are never trusted; Authentik is only an OIDC IdP. Production requires https URLs/persistent DB and fails fast on missing secret/base URL/auth method/access rule, partial provider config, reserved provider IDs, or unusable method/rule combinations. Built-in Better Auth rate limiting is disabled (no trustworthy client IP); rate-limit login at the proxy/IdP. Reviewer `/api/*` stays bearer-token-only and private and fails closed with 503 if its token is unconfigured; actor headers from web are audit metadata only (never auth, invalid/partial returns 400). Live real-IdP/GitHub OAuth browser proof, passkeys, durable audit UI and user-scoped memory remain follow-ups (R8/R4).

@@ -19,7 +19,7 @@
     "check": "biome check .",
     "format": "biome check --write .",
     "db:generate": "pnpm --filter @randbemerkung/db db:generate",
-    "verify": "pnpm check && pnpm typecheck && pnpm test && pnpm build",
+    "verify": "pnpm check && pnpm typecheck && pnpm test && pnpm build && pnpm --filter @randbemerkung/web test:built",
     "docker:backend:up": "docker compose up -d --build",
     "docker:web:up": "docker compose -f compose.web.yaml up -d --build"
   },

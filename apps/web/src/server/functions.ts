@@ -1,45 +1,51 @@
 import { reviewSettingsSchema } from '@randbemerkung/core'
 import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
+import { requireAdmin, requireUser } from './auth-middleware'
 
 const idInputSchema = z.object({
   id: z.string().min(1).max(128),
 })
 
-export const getOverview = createServerFn({ method: 'GET' }).handler(
-  async () => {
+export const getOverview = createServerFn({ method: 'GET' })
+  .middleware([requireUser])
+  .handler(async ({ context }) => {
     const { fetchOverview } = await import('./reviewer.server')
-    return fetchOverview()
-  },
-)
+    return fetchOverview(context.actor)
+  })
 
-export const listRuns = createServerFn({ method: 'GET' }).handler(async () => {
-  const { fetchRuns } = await import('./reviewer.server')
-  return fetchRuns()
-})
+export const listRuns = createServerFn({ method: 'GET' })
+  .middleware([requireUser])
+  .handler(async ({ context }) => {
+    const { fetchRuns } = await import('./reviewer.server')
+    return fetchRuns(context.actor)
+  })
 
 export const getRun = createServerFn({ method: 'GET' })
+  .middleware([requireUser])
   .validator((input: unknown) => idInputSchema.parse(input))
-  .handler(async ({ data }) => {
+  .handler(async ({ data, context }) => {
     const { fetchRun } = await import('./reviewer.server')
-    return fetchRun(data.id)
+    return fetchRun(data.id, context.actor)
   })
 
 export const retryRun = createServerFn({ method: 'POST' })
+  .middleware([requireAdmin])
   .validator((input: unknown) => idInputSchema.parse(input))
-  .handler(async ({ data }) => {
+  .handler(async ({ data, context }) => {
     const { retryReviewRun } = await import('./reviewer.server')
-    return retryReviewRun(data.id)
+    return retryReviewRun(data.id, context.actor)
   })
 
-export const listInstallations = createServerFn({ method: 'GET' }).handler(
-  async () => {
+export const listInstallations = createServerFn({ method: 'GET' })
+  .middleware([requireUser])
+  .handler(async ({ context }) => {
     const { fetchInstallations } = await import('./reviewer.server')
-    return fetchInstallations()
-  },
-)
+    return fetchInstallations(context.actor)
+  })
 
 export const setInstallationAllowed = createServerFn({ method: 'POST' })
+  .middleware([requireAdmin])
   .validator((input: unknown) =>
     z
       .object({
@@ -48,33 +54,36 @@ export const setInstallationAllowed = createServerFn({ method: 'POST' })
       })
       .parse(input),
   )
-  .handler(async ({ data }) => {
+  .handler(async ({ data, context }) => {
     const { updateInstallationAllowed } = await import('./reviewer.server')
-    return updateInstallationAllowed(data.id, data.allowed)
+    return updateInstallationAllowed(data.id, data.allowed, context.actor)
   })
 
-export const getSettings = createServerFn({ method: 'GET' }).handler(
-  async () => {
+export const getSettings = createServerFn({ method: 'GET' })
+  .middleware([requireUser])
+  .handler(async ({ context }) => {
     const { fetchSettings } = await import('./reviewer.server')
-    return fetchSettings()
-  },
-)
+    return fetchSettings(context.actor)
+  })
 
 export const saveSettings = createServerFn({ method: 'POST' })
+  .middleware([requireAdmin])
   .validator((input: unknown) => reviewSettingsSchema.parse(input))
-  .handler(async ({ data }) => {
+  .handler(async ({ data, context }) => {
     const { updateSettings } = await import('./reviewer.server')
-    return updateSettings(data)
+    return updateSettings(data, context.actor)
   })
 
-export const getModels = createServerFn({ method: 'GET' }).handler(async () => {
-  const { fetchModels } = await import('./reviewer.server')
-  return fetchModels()
-})
+export const getModels = createServerFn({ method: 'GET' })
+  .middleware([requireUser])
+  .handler(async ({ context }) => {
+    const { fetchModels } = await import('./reviewer.server')
+    return fetchModels(context.actor)
+  })
 
-export const simulatePr = createServerFn({ method: 'POST' }).handler(
-  async () => {
+export const simulatePr = createServerFn({ method: 'POST' })
+  .middleware([requireAdmin])
+  .handler(async ({ context }) => {
     const { simulatePullRequest } = await import('./reviewer.server')
-    return simulatePullRequest()
-  },
-)
+    return simulatePullRequest(context.actor)
+  })

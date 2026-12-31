@@ -18,6 +18,9 @@ export default defineConfig({
     tailwindcss(),
     tanstackStart(),
     viteReact(),
-    nitro({ preset: 'node-server' }),
+    nitro({
+      preset: 'node-server',
+      plugins: ['./src/server/startup-plugin.ts'],
+    }),
   ],
 })

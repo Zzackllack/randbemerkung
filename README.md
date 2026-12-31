@@ -11,7 +11,7 @@ blocking check run.
 > merge check still need verification.
 
 Idea and requirements: [Configs issue #172](https://github.com/Zzackllack/Configs/issues/172).
-Progress against the issue checklist: [TODO.md](TODO.md).
+See the [issue checklist](TODO.md) and [competitor research roadmap](TODO.md#competitor-research-and-feature-roadmap).
 
 ## Stack
 
@@ -124,9 +124,10 @@ Key behaviours:
   automatic reviews for [eligible Markdown changes](docs/architecture.md#documentation-only-pull-requests).
   Skipped runs get a neutral check and no verdict. In **Reviews → Skipped**,
   admins can open a run and select **Retry review** for a full review.
-- **Inline anchoring.** Findings are checked against the GitHub files API
-  patches. Valid ones become inline comments; others are folded into the review
-  body with their location and reason — nothing is dropped.
+- **Inline comments.** By default, all severities are eligible for inline
+  comments, up to 50 new threads. Admins can raise the minimum severity or
+  lower the limit. Overflow and findings outside the diff go in the review
+  body. The dashboard keeps every finding.
 - **Fail closed.** Runner errors, timeouts, invalid JSON/schema or GitHub posting
   failures mark the run failed and attempt a failing check. Invalid agent
   output can never produce an approval. Error messages stored on runs, posted
@@ -148,10 +149,11 @@ Key behaviours:
   GitHub OAuth and a local admin bootstrap are supported. Reviewer `/api/*`
   stays bearer-token-only and private; the web server forwards optional
   authenticated actor headers for audit logs only, never as auth.
-- **Real verdict + blocking check.** Verdict maps to `APPROVE`,
-  `REQUEST_CHANGES` or `COMMENT`; the check conclusion is exported as
-  `check_conclusion`. Setting _Block merge on request-changes verdicts_ to off
-  downgrades to `COMMENT` + passing check.
+- **[Approval policy](docs/architecture.md#severity-and-approval-policy).**
+  By default a major or blocker finding requests changes and fails the check,
+  even if the agent recommends approval. Under **Settings → Verdict and
+  triggers**, admins can set those thresholds independently. Turning off
+  blocking makes objections advisory. They still prevent an approval.
 - **Re-reviews** compare App-authored discussions with the current diff.
   Existing findings stay on their threads, resolved matches stay resolved
   and obsolete, unanswered threads can be retired after a complete review.

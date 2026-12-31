@@ -1,4 +1,4 @@
-import type { ReviewSettings } from '@randbemerkung/core'
+import { findingSeveritySchema, type ReviewSettings } from '@randbemerkung/core'
 import type { AnyFieldApi } from '@tanstack/react-form'
 import { useForm } from '@tanstack/react-form'
 import {
@@ -88,8 +88,8 @@ function SettingsPage() {
           ) : null}
         </div>
         <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted">
-          Control the default model, check name, and which pull requests are
-          eligible for review.
+          Choose which pull requests to review, which findings to publish and
+          when to block a merge.
         </p>
       </header>
 
@@ -132,7 +132,9 @@ function SettingsPage() {
                       id={field.name}
                       name={field.name}
                       className="input mt-2"
-                      value={field.state.value}
+                      value={
+                        Number.isNaN(field.state.value) ? '' : field.state.value
+                      }
                       onBlur={field.handleBlur}
                       onChange={(event) =>
                         field.handleChange(event.target.value)
@@ -208,8 +210,76 @@ function SettingsPage() {
                   <BooleanField
                     field={field}
                     label="Block merge on request-changes verdicts"
-                    description="When enabled, request_changes is submitted as a real Request changes review and the check run fails. When disabled, it becomes a comment with a passing check."
+                    description="An explicit request for changes also fails the check. Turn this off to make objections advisory. Findings that meet either threshold still prevent approval."
                   />
+                )}
+              </form.Field>
+              <form.Field name="requestChangesSeverity">
+                {(field) => (
+                  <SeverityField
+                    field={field}
+                    label="Request changes at severity"
+                    description="With blocking enabled, findings at this level or higher trigger a Request changes review."
+                  />
+                )}
+              </form.Field>
+              <form.Field name="failCheckSeverity">
+                {(field) => (
+                  <SeverityField
+                    field={field}
+                    label="Fail the check at severity"
+                    description="With blocking enabled, findings at this level or higher fail the check. This can differ from the review threshold."
+                  />
+                )}
+              </form.Field>
+              <form.Field name="minInlineSeverity">
+                {(field) => (
+                  <SeverityField
+                    field={field}
+                    label="Show inline comments from severity"
+                    description="Lower-severity findings on changed lines stay on the dashboard. Findings outside the diff go in the review body."
+                  />
+                )}
+              </form.Field>
+              <form.Field
+                name="maxInlineComments"
+                validators={{
+                  onChange: ({ value }) =>
+                    Number.isInteger(value) && value >= 0 && value <= 50
+                      ? undefined
+                      : 'Enter a whole number from 0 to 50',
+                }}
+              >
+                {(field) => (
+                  <div className="py-4">
+                    <label htmlFor={field.name} className="label">
+                      Maximum inline comments
+                    </label>
+                    <input
+                      id={field.name}
+                      name={field.name}
+                      type="number"
+                      min={0}
+                      max={50}
+                      step={1}
+                      className="input mt-2 max-w-32"
+                      required
+                      value={
+                        Number.isNaN(field.state.value) ? '' : field.state.value
+                      }
+                      onBlur={field.handleBlur}
+                      onChange={(event) =>
+                        field.handleChange(event.target.valueAsNumber)
+                      }
+                    />
+                    <FieldError field={field} />
+                    <p className="hint mt-2">
+                      Extra eligible findings go in the review body. The
+                      dashboard keeps every finding. Set to 0 to put all
+                      eligible findings in the body. All findings still count
+                      toward enforcement thresholds.
+                    </p>
+                  </div>
                 )}
               </form.Field>
               <form.Field name="reviewDocsOnly">
@@ -364,5 +434,38 @@ function BooleanField({
         </span>
       </span>
     </label>
+  )
+}
+
+function SeverityField({
+  field,
+  label,
+  description,
+}: {
+  field: AnyFieldApi
+  label: string
+  description: string
+}) {
+  return (
+    <div className="py-4">
+      <label htmlFor={field.name} className="label">
+        {label}
+      </label>
+      <select
+        id={field.name}
+        name={field.name}
+        className="input mt-2 max-w-56"
+        value={String(field.state.value)}
+        onBlur={field.handleBlur}
+        onChange={(event) => field.handleChange(event.target.value)}
+      >
+        {findingSeveritySchema.options.map((severity) => (
+          <option key={severity} value={severity}>
+            {severity.charAt(0).toUpperCase() + severity.slice(1)}
+          </option>
+        ))}
+      </select>
+      <p className="hint mt-2">{description}</p>
+    </div>
   )
 }

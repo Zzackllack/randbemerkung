@@ -466,9 +466,9 @@
         </div>
         <div class="step">
           <div class="num">9</div><div class="during reviewer">Reviewer → GitHub</div>
-          <p>Validates the result schema; anchors findings to diff lines; reads existing App-owned review threads;
-            submits a real GitHub review (<b>APPROVE / REQUEST_CHANGES / COMMENT</b>) with inline comments; updates old
-            threads; completes the same check run; saves the run and findings in SQLite.</p>
+          <p>Validates and stores all findings, checks diff anchors and applies the latest severity thresholds.
+            It reconciles App-owned discussions, submits a GitHub review (<b>APPROVE / REQUEST_CHANGES / COMMENT</b>)
+            and completes the check using the same policy decision.</p>
         </div>
       </div>
 

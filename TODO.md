@@ -149,12 +149,12 @@ The existing **R1–R10** work stays in scope.
 
 **P0** protects approval decisions. **P1** improves everyday reviews and
 agent workflows. **P2** expands analysis and controls costs. **P3** is
-longer-term work. An unchecked item records a candidate, not a release commitment.
+longer-term work. Unchecked items are candidates for future releases.
 
 ### Approval and operating limits
 
 - [ ] **CR01 · P0 · Approval preview.** Run the same policy on real PRs, record what would have been approved and withhold the approval. Compare predictions with subsequent decisions before enabling automation. [Macroscope](https://docs.macroscope.com/approvability)
-- [ ] **CR02 · P0 · Independent severity thresholds.** Let admins set separate thresholds for inline comments, requesting changes and failing checks, plus an inline comment limit. Keep all findings available and prevent an agent from approving a change with a blocking finding. [Macroscope](https://docs.macroscope.com/bug-detection-and-fixes), [Greptile](https://www.greptile.com/docs/code-review/controlling-nitpickiness)
+- [x] **CR02 · P0 · Independent severity thresholds.** [Approval policy](docs/architecture.md#severity-and-approval-policy) applies to all findings before inline filtering and limits. Admin settings and audit history are implemented. Local tests cover all 64 severity and threshold combinations, contradictory verdicts, legacy saves, overflow and built-web access controls. Real GitHub check and merge behavior remain open under A7/G1. [Macroscope](https://docs.macroscope.com/bug-detection-and-fixes), [Greptile](https://www.greptile.com/docs/code-review/controlling-nitpickiness)
 - [ ] **CR03 · P0 · Protected paths.** Require human approval for sensitive files, including changes to the approval policy itself. A review may still run. R10 separately decides who can initiate it. [Macroscope](https://docs.macroscope.com/approvability)
 - [ ] **CR04 · P0 · Coverage and evidence.** Report inspected and skipped files, reasons, commands, test outcomes and incomplete work from redacted runner evidence. Distinguish files present in the checkout from files actually inspected. [Macroscope](https://docs.macroscope.com/check-run-agents/configuration)
 - [ ] **CR05 · P2 · Review triggers and exclusions.** Extend A11 with branch, label, path, generated-file and size filters, CI prerequisites, authorized pause/resume and manual full or incremental review. Explain each skip. [CodeRabbit](https://docs.coderabbit.ai/guides/commands), [Greptile](https://www.greptile.com/docs/code-review/controlling-nitpickiness)

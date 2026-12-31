@@ -271,16 +271,51 @@ before disabling documentation reviews so it understands `skipped` runs.
    “Findings outside the diff” in the review body.
 6. Persist findings before publishing, so a database failure stops the review
    before any approval is posted.
-7. Map verdict/check with `reviewEventForVerdict` and
-   `checkConclusionForRun`:
-   - `approve` → `APPROVE`, check `success`
-   - `request_changes` + block enabled → `REQUEST_CHANGES`, check `failure`
-   - `request_changes` + block disabled → `COMMENT`, check `success`
-   - `comment` → `COMMENT`, check `success`
-8. Read the full thread inventory and recheck the head and policy. Submit
-   the review, persist its ID and URL, then apply eligible thread edits and
-   resolutions. Finish the open check with the verdict, title and summary.
+7. Read the full thread inventory and recheck the head and settings.
+   Apply [severity policy](#severity-and-approval-policy) to all findings
+   before filtering inline comments or reconciling discussions.
+8. Submit the review, persist its ID and URL, then apply eligible thread
+   edits and resolutions. Finish the open check with the verdict, title and summary.
 9. Mark the run `completed` with the final check state and timestamps.
+
+### Severity and approval policy
+
+The backend uses `decideReview` to compute the stored verdict, GitHub review
+event and check conclusion together. A finding must include a severity.
+Missing or invalid severity fails the run. The order from highest to lowest
+is blocker, major, minor, nit. Thresholds include the selected level.
+
+| Admin setting            | Default | Effect                                                               |
+| ------------------------ | ------- | -------------------------------------------------------------------- |
+| `requestChangesSeverity` | major   | Request changes at or above this level.                              |
+| `failCheckSeverity`      | major   | Fail the check at or above this level.                               |
+| `minInlineSeverity`      | nit     | Keep lower-severity findings on changed lines in the dashboard only. |
+| `maxInlineComments`      | 50      | Limit new threads to 0–50 after matching existing discussions.       |
+
+With blocking enabled, an explicit agent request for changes triggers both
+actions, even with no inline findings. For other agent verdicts, the highest
+severity determines which actions apply.
+
+| Thresholds reached   | GitHub event                      | Check   |
+| -------------------- | --------------------------------- | ------- |
+| Both                 | REQUEST_CHANGES                   | failure |
+| Request changes only | REQUEST_CHANGES                   | success |
+| Fail check only      | COMMENT                           | failure |
+| Neither              | APPROVE or COMMENT as recommended | success |
+
+Turning off `blockOnRequestChanges` converts objections to a comment and a
+passing check. Neither a veto nor a finding reaching either threshold can
+produce an approval, even in this advisory mode. A passing check alone does
+not imply approval. Invalid results and execution failures still fail closed.
+
+The reviewer retains all findings, including suppressed matches. New threads
+are allocated in severity order. Extra eligible findings appear in the body,
+as do findings outside the diff regardless of the inline threshold. Oversized
+bodies point to the dashboard for the complete list.
+
+Upgrade the reviewer before the web service. Existing settings and audit
+snapshots get the defaults above. Saves from an older web service preserve
+the current severity settings. No SQLite migration is needed.
 
 ### Re-reviews and force-pushes
 
@@ -307,9 +342,10 @@ or ambiguous repeated code can produce a new comment.
 | Outdated and absent from the review                    | Resolve only if unanswered, permitted and the review is complete.                                   |
 | Human thread, replies, missing marker or changed state | Leave the conversation alone.                                                                       |
 
-Automatic resolution requires a decisive verdict, the full changed-file count
-and no unanchorable findings. Before a mutation, the gateway reads the thread
-again to check ownership, head, body, location, permission and discussion
+Automatic resolution requires a decisive agent verdict, the full changed-file
+count and no filtered or unanchorable findings. A moved discussion stays
+open if its replacement exceeds the inline limit. Before a mutation, the
+gateway reads the thread again to check ownership, head, body, location, permission and discussion
 state. GitHub has no atomic compare-and-set between this read and a mutation.
 A competing human action can still race it. If GitHub rejects the review, no
 thread mutation runs. A later mutation failure fails the check. On restart a

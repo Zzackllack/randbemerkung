@@ -84,10 +84,14 @@ const sampleInstallation = {
   createdAt: now,
   updatedAt: now,
 }
-const settings = {
+let settings = {
   defaultModel: 'go-kimi-k3',
   checkName: 'Randbemerkung',
   blockOnRequestChanges: true,
+  minInlineSeverity: 'nit',
+  requestChangesSeverity: 'major',
+  failCheckSeverity: 'major',
+  maxInlineComments: 50,
   reviewDrafts: false,
   reviewForks: false,
   reviewBots: false,
@@ -104,6 +108,7 @@ function readNodeRequestBody(request) {
 }
 
 const reviewerRequests = []
+const auditEvents = []
 const reviewer = createHttpServer((request, response) => {
   void (async () => {
     const rawBody = await readNodeRequestBody(request)
@@ -161,6 +166,7 @@ const reviewer = createHttpServer((request, response) => {
               allowed: true,
             },
           },
+          ...auditEvents,
         ],
         nextBefore: null,
       })
@@ -182,7 +188,15 @@ const reviewer = createHttpServer((request, response) => {
       return send({ settings })
     }
     if (url === '/api/settings' && request.method === 'PUT') {
-      return send({ settings: rawBody ? JSON.parse(rawBody) : settings })
+      const previous = settings
+      settings = rawBody ? JSON.parse(rawBody) : settings
+      auditEvents.push({
+        id: auditEvents.length + 2,
+        createdAt: now,
+        actor: { id: 'admin', email: adminEmail, role: 'admin' },
+        action: { kind: 'settings', previous, settings },
+      })
+      return send({ settings })
     }
     if (url === '/api/models') {
       return send({
@@ -329,6 +343,7 @@ function uploadedServerFnIds() {
     getOverview: idFor('getOverview'),
     getSetupStatus: idFor('getSetupStatus'),
     getAuditPage: idFor('getAuditPage'),
+    getSettings: idFor('getSettings'),
     getBrandingHistory: idFor('getBrandingHistory'),
     updateBranding: idFor('updateBranding'),
     getRepositoryModels: idFor('getRepositoryModels'),
@@ -526,6 +541,22 @@ try {
   )
   assert.equal(overviewRequest.headers['x-randbemerkung-actor-role'], 'admin')
 
+  const adminSettingsPage = await fetch(`${base}/settings`, { headers })
+  const adminSettingsHtml = await adminSettingsPage.text()
+  assert.equal(adminSettingsPage.status, 200, adminSettingsHtml)
+  for (const label of [
+    'Request changes at severity',
+    'Fail the check at severity',
+    'Show inline comments from severity',
+    'Maximum inline comments',
+  ]) {
+    assert.ok(
+      adminSettingsHtml.includes(label),
+      `settings page omitted ${label}`,
+    )
+  }
+  assert.match(adminSettingsHtml, /Save settings/)
+
   const auditPage = await fetch(`${base}/audit`, {
     headers,
     redirect: 'manual',
@@ -598,6 +629,40 @@ try {
     (request) => request.url === '/api/settings' && request.method === 'PUT',
   )
   assert.equal(policyRequest?.body.reviewDocsOnly, false)
+  assert.equal(policyRequest?.body.minInlineSeverity, 'nit')
+  assert.equal(policyRequest?.body.requestChangesSeverity, 'major')
+  assert.equal(policyRequest?.body.failCheckSeverity, 'major')
+  assert.equal(policyRequest?.body.maxInlineComments, 50)
+  const updatedReviewSettings = {
+    ...policyRequest.body,
+    minInlineSeverity: 'minor',
+    requestChangesSeverity: 'blocker',
+    failCheckSeverity: 'nit',
+    maxInlineComments: 0,
+  }
+  const saveSeverityPolicy = await postServerFn(
+    base,
+    ids.saveSettings,
+    updatedReviewSettings,
+  )
+  assert.equal(saveSeverityPolicy.status, 200, await saveSeverityPolicy.text())
+  const settingsRead = await fetch(`${base}/_serverFn/${ids.getSettings}`, {
+    headers,
+  })
+  const settingsReadBody = await settingsRead.text()
+  assert.equal(settingsRead.status, 200, settingsReadBody)
+  assert.match(settingsReadBody, /"minInlineSeverity"/)
+  assert.match(settingsReadBody, /"s":"minor"/)
+  assert.match(settingsReadBody, /"maxInlineComments"/)
+  assert.match(settingsReadBody, /"s":0/)
+  const settingsAudit = await fetch(`${base}/audit`, { headers })
+  const settingsAuditHtml = await settingsAudit.text()
+  assert.equal(settingsAudit.status, 200, settingsAuditHtml)
+  assert.match(settingsAuditHtml, /Minimum inline severity/)
+  assert.match(settingsAuditHtml, /Maximum inline comments/)
+  for (const value of ['50', '0', 'nit', 'minor', 'blocker']) {
+    assert.ok(settingsAuditHtml.includes(value), `audit page omitted ${value}`)
+  }
   const skippedPage = await fetch(`${base}/runs/run-docs`, { headers })
   const skippedHtml = await skippedPage.text()
   assert.equal(skippedPage.status, 200, skippedHtml)
@@ -608,7 +673,9 @@ try {
     skippedHtml,
     /Findings appear here|Review agent is working/,
   )
-  console.log('PASS documentation policy save and skipped run details')
+  console.log(
+    'PASS severity settings persistence, audit and skipped run details',
+  )
 
   const modelInput = { installationId: 1, repositoryId: 42, model: 'model-a' }
   const saveRepositoryModelFn = await postServerFn(
@@ -693,6 +760,25 @@ try {
     { headers: { cookie, 'sec-fetch-site': 'same-origin' } },
   )
   assert.equal(readAfterRestart.status, 200)
+  const viewerSettings = await fetch(
+    `${secondBase}/_serverFn/${ids.getSettings}`,
+    { headers },
+  )
+  const viewerSettingsBody = await viewerSettings.text()
+  assert.equal(viewerSettings.status, 200, viewerSettingsBody)
+  assert.match(viewerSettingsBody, /"maxInlineComments"/)
+  assert.match(viewerSettingsBody, /"s":0/)
+  const viewerSettingsPage = await fetch(`${secondBase}/settings`, { headers })
+  const viewerSettingsHtml = await viewerSettingsPage.text()
+  assert.equal(viewerSettingsPage.status, 200, viewerSettingsHtml)
+  assert.match(viewerSettingsHtml, /<fieldset disabled/)
+  assert.doesNotMatch(viewerSettingsHtml, /Save settings/)
+  const deniedSeveritySettings = await postServerFn(
+    secondBase,
+    ids.saveSettings,
+    updatedReviewSettings,
+  )
+  assert.equal(deniedSeveritySettings.status, 403)
   const setupRequests = () =>
     reviewerRequests.filter((request) => request.url === '/api/setup').length
   const beforeDeniedSetup = setupRequests()

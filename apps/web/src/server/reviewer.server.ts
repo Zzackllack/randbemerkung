@@ -28,6 +28,7 @@ import {
   settingsEnvelopeSchema,
   setupStatusSchema,
   simulatePrEnvelopeSchema,
+  type UpdateSettingsInput,
 } from '@randbemerkung/core'
 import type { SetupCheck } from '@/lib/setup'
 
@@ -232,7 +233,7 @@ export async function fetchSettings(
 }
 
 export async function updateSettings(
-  settings: ReviewSettings,
+  settings: UpdateSettingsInput,
   actor?: AuditActor,
 ): Promise<ReviewSettings> {
   return settingsEnvelopeSchema.parse(

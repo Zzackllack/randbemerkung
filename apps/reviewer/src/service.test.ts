@@ -643,6 +643,21 @@ describe('reviewing a moving PR', () => {
     )
   })
 
+  it('does not resolve an outstanding finding when its severity is hidden', async (t) => {
+    const { service, github } = createTestContext(t, () => oneFinding)
+    await allowInstallation(service)
+    await push(service, 'a')
+    github.threads = [publishedThread(github)]
+    await service.updateSettings({
+      ...(await service.getSettings()),
+      minInlineSeverity: 'blocker',
+    })
+    const next = await push(service, 'b')
+    assert.equal(next?.checkConclusion, 'failure')
+    assert.equal(github.reviews.at(-1)?.comments.length, 0)
+    assert.deepEqual(github.changes, [])
+  })
+
   it('resolves stale comments only after submitting a complete current review', async (t) => {
     let output = oneFinding
     const { service, github } = createTestContext(t, () => output)
@@ -1112,4 +1127,128 @@ it('snapshots the repository model at ingestion and keeps retries on the origina
   assert.equal(runner.inputs[0]?.model, 'go-special')
   assert.equal(completed.effectiveModel, 'go-fallback')
   assert.equal((await service.createRetry(queued.id))?.model, 'go-special')
+})
+
+describe('severity policy at publication', () => {
+  const blocker: ReviewResult = {
+    verdict: 'approve',
+    summary: 'Agent proposed approval.',
+    findings: [
+      {
+        path: 'src/session.ts',
+        line: 11,
+        side: 'RIGHT',
+        severity: 'blocker',
+        body: 'Expired sessions are accepted.',
+      },
+    ],
+  }
+
+  for (const verdict of ['approve', 'comment'] as const) {
+    it(`prevents a blocker from passing with an agent ${verdict} verdict`, async (t) => {
+      const { service, github } = createTestContext(t, () => ({
+        ...blocker,
+        verdict,
+      }))
+      await allowInstallation(service)
+      const run = await push(service, 'contradictory')
+      assert.equal(run?.verdict, 'request_changes')
+      assert.equal(run?.checkConclusion, 'failure')
+      assert.match(run?.summary ?? '', /Highest severity: blocker/)
+      assert.equal(github.reviews[0]?.event, 'REQUEST_CHANGES')
+      assert.match(github.reviews[0]?.body ?? '', /^\*\*Request changes/)
+      assert.equal(github.checks.at(-1)?.conclusion, 'failure')
+      assert.equal(github.checks.at(-1)?.summary, github.reviews[0]?.body)
+    })
+  }
+
+  it('uses the latest settings and counts a dashboard-only finding against approval', async (t) => {
+    const { service, github } = createTestContext(t, () => ({
+      ...blocker,
+      findings: requestChangesResult.findings.slice(1, 2),
+    }))
+    await allowInstallation(service)
+    t.mock.method(github, 'listReviewThreads', async () => {
+      await service.updateSettings({
+        ...(await service.getSettings()),
+        minInlineSeverity: 'major',
+        failCheckSeverity: 'minor',
+      })
+      return []
+    })
+    const run = await push(service, 'mid-review')
+    assert.ok(run)
+    assert.equal(run.verdict, 'comment')
+    assert.equal(run.checkConclusion, 'failure')
+    assert.equal(github.reviews[0]?.event, 'COMMENT')
+    assert.equal(github.reviews[0]?.comments.length, 0)
+    assert.match(github.reviews[0]?.body ?? '', /below the inline threshold: 1/)
+    assert.doesNotMatch(github.reviews[0]?.body ?? '', /Multi-line context/)
+    assert.equal((await service.getRun(run.id))?.findings.length, 1)
+  })
+
+  it('applies the cap in severity order and preserves overflow and unanchorable details', async (t) => {
+    const { service, github } = createTestContext(t, () => ({
+      ...blocker,
+      findings: [...requestChangesResult.findings].reverse(),
+    }))
+    await allowInstallation(service)
+    await service.updateSettings({
+      ...(await service.getSettings()),
+      maxInlineComments: 1,
+      failCheckSeverity: 'blocker',
+    })
+    const run = await push(service, 'overflow')
+    assert.ok(run)
+    const review = github.reviews[0]
+    assert.equal(review?.event, 'REQUEST_CHANGES')
+    assert.equal(run.checkConclusion, 'success')
+    assert.equal(review?.comments.length, 1)
+    assert.equal(review?.comments[0]?.line, 11)
+    assert.match(
+      review?.body ?? '',
+      /Additional findings[\s\S]*Multi-line context/,
+    )
+    assert.match(
+      review?.body ?? '',
+      /Findings outside the diff[\s\S]*docs\/missing.md/,
+    )
+    assert.equal((await service.getRun(run.id))?.findings.length, 4)
+  })
+
+  it('keeps all details on the dashboard for long body-only reviews with an unanchorable blocker', async (t) => {
+    const { service, github } = createTestContext(t, () => ({
+      ...blocker,
+      findings: [
+        ...Array.from({ length: 10 }, (_, i) => ({
+          path: 'src/session.ts',
+          line: 11,
+          side: 'RIGHT' as const,
+          severity: 'minor' as const,
+          body: String(i).repeat(7500),
+        })),
+        {
+          path: 'missing.ts',
+          line: 1,
+          side: 'RIGHT' as const,
+          severity: 'blocker' as const,
+          body: 'No validation.',
+        },
+      ],
+    }))
+    await allowInstallation(service)
+    await service.updateSettings({
+      ...(await service.getSettings()),
+      maxInlineComments: 0,
+    })
+    const run = await push(service, 'long')
+    assert.ok(run)
+    assert.equal(run.checkConclusion, 'failure')
+    const review = github.reviews[0]
+    assert.equal(review?.comments.length, 0)
+    assert.match(review?.body ?? '', /No validation\./)
+    assert.match(review?.body ?? '', /Review truncated/)
+    assert.ok((review?.body.length ?? Infinity) <= 60_000)
+    assert.equal((await service.getRun(run.id))?.findings.length, 11)
+  })
 })

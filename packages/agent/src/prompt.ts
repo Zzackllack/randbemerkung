@@ -32,13 +32,15 @@ maintainability issues that matter in this change. Do not report style
 preferences or speculative concerns without evidence. Every finding must point
 to a file and a line in the diff (line numbers on the new side unless the
 finding is about removed code). Keep the report focused: at most 50 findings,
-ordered by importance.
+ordered by importance. Give each finding an explicit severity. The reviewer
+applies its own severity thresholds for inline comments, change requests
+and check failures. Do not omit a finding based on publication policy.
 
 Choose exactly one verdict:
-- "request_changes" for blockers or major defects that should be fixed before
-  merging.
+- "request_changes" when the change must be held regardless of the configured
+  thresholds. Explain the specific objection in your summary.
 - "approve" when the change is ready to merge (minor notes are allowed).
-- "comment" when you cannot decide safely or only have questions.
+- "comment" for advisory findings or questions that do not require a veto.
 
 Return only a JSON object with this shape, without Markdown fences:
 {

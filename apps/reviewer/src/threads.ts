@@ -3,6 +3,7 @@ import {
   type AnchoredFinding,
   formatFindingBody,
   type InlineReviewComment,
+  type ReviewFinding,
   type ReviewThread,
   type ThreadChange,
 } from '@randbemerkung/core'
@@ -29,7 +30,7 @@ function describe(entry: AnchoredFinding) {
     ...(finding.startLine ? { startLine: finding.startLine } : {}),
     body: `${formatFindingBody(finding)}\n\n<!-- review-finding:v1:${topic}:${code} -->`,
   }
-  return { topic, code, comment, previousFilename }
+  return { topic, code, comment, previousFilename, finding }
 }
 
 function tagged(thread: ReviewThread) {
@@ -42,6 +43,7 @@ export interface ThreadPlan {
   comments: InlineReviewComment[]
   changes: ThreadChange[]
   suppressed: number
+  overflow: ReviewFinding[]
 }
 
 /** Plan first. Apply mutations only after GitHub has accepted the new review. */
@@ -49,6 +51,7 @@ export function planReviewThreads(
   findings: AnchoredFinding[],
   ownedThreads: ReviewThread[],
   allowResolution: boolean,
+  maxInlineComments = 50,
 ): ThreadPlan {
   const prior = ownedThreads.flatMap(tagged)
   const current = [
@@ -59,10 +62,11 @@ export function planReviewThreads(
     ).values(),
   ]
   const comments: InlineReviewComment[] = []
+  const overflow: ReviewFinding[] = []
   const changes: ThreadChange[] = []
   const retained = new Set<string>()
 
-  for (const { comment, previousFilename, topic, code } of current) {
+  for (const { comment, previousFilename, topic, code, finding } of current) {
     const candidates = prior.filter(
       (old) =>
         old.topic === topic &&
@@ -118,7 +122,14 @@ export function planReviewThreads(
         for (const old of moved) retained.add(old.thread.id)
       }
     }
-    comments.push(comment)
+    // Only new threads count against the limit. Keep the old discussion
+    // open when a replacement is relegated to the review body.
+    if (comments.length >= maxInlineComments) {
+      overflow.push(finding)
+      for (const old of moved) retained.add(old.thread.id)
+    } else {
+      comments.push(comment)
+    }
   }
 
   if (allowResolution) {
@@ -134,5 +145,10 @@ export function planReviewThreads(
       }
     }
   }
-  return { comments, changes, suppressed: findings.length - comments.length }
+  return {
+    comments,
+    changes,
+    overflow,
+    suppressed: findings.length - comments.length - overflow.length,
+  }
 }

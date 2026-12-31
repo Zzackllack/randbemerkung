@@ -1,6 +1,8 @@
 import { z } from 'zod'
 import { modelIdSchema, repositoryFullNameSchema } from './agent'
 import {
+  FINDING_POLICY_DEFAULTS,
+  findingPolicySchema,
   reviewFindingSchema,
   reviewSettingsSchema,
   runStatusSchema,
@@ -158,7 +160,11 @@ export const repositoryModelEnvelopeSchema = z.object({
   repository: repositoryModelSchema,
 })
 
-export const updateSettingsInputSchema = reviewSettingsSchema
+// An older dashboard knows nothing about severity controls. Omitted
+// thresholds must survive a save during a rolling upgrade.
+export const updateSettingsInputSchema = reviewSettingsSchema.extend(
+  findingPolicySchema.partial().shape,
+)
 export type UpdateSettingsInput = z.infer<typeof updateSettingsInputSchema>
 
 export const setInstallationAllowedInputSchema = z.object({
@@ -214,15 +220,21 @@ export const AUDIT_ACTOR_ROLE_HEADER = 'x-randbemerkung-actor-role'
 
 // Keep historical events readable when new settings are added. Never copy
 // arbitrary request bodies, review text or future credentials into this log.
-const auditedSettingsSchema = reviewSettingsSchema.pick({
-  defaultModel: true,
-  checkName: true,
-  blockOnRequestChanges: true,
-  reviewDrafts: true,
-  reviewForks: true,
-  reviewBots: true,
-  reviewDocsOnly: true,
-})
+const auditedSettingsSchema = reviewSettingsSchema
+  .pick({
+    defaultModel: true,
+    checkName: true,
+    blockOnRequestChanges: true,
+    reviewDrafts: true,
+    reviewForks: true,
+    reviewBots: true,
+    reviewDocsOnly: true,
+  })
+  .extend(findingPolicySchema.partial().shape)
+  .transform((settings) => ({
+    ...FINDING_POLICY_DEFAULTS,
+    ...settings,
+  }))
 
 const auditedRun = {
   runId: z.string().min(1),

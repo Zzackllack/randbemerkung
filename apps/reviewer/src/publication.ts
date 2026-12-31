@@ -2,17 +2,21 @@ import {
   type AnchoredFinding,
   anchorFindings,
   buildUnanchoredSection,
+  decideReview,
   evaluatePullRequestPolicy,
+  formatFindingBody,
   type GitHubGateway,
   isDocumentationOnly,
   type NewStoredFinding,
   type PullRequestState,
+  type ReviewDecision,
   ReviewFailure,
+  type ReviewFinding,
   type ReviewResult,
   type ReviewRun,
   type ReviewSettings,
   type ReviewStore,
-  reviewEventForVerdict,
+  severityRank,
   type UnanchoredFinding,
 } from '@randbemerkung/core'
 import { canReview } from './installations'
@@ -93,25 +97,42 @@ export class ReviewPublication {
     const threads = await github.listReviewThreads(run)
     // The files endpoint follows the live PR head. A force-push during the
     // agent run or pagination must not result in a review of a different diff.
-    const { pr } = await this.requireCurrent()
-    const complete = pr.changedFiles === files.length && unanchored.length === 0
+    const { pr, settings } = await this.requireCurrent()
+    const decision = decideReview(result, settings)
+    const visible = anchored
+      .filter(
+        ({ finding }) =>
+          severityRank(finding.severity) <=
+          severityRank(settings.minInlineSeverity),
+      )
+      .sort(
+        (a, b) =>
+          severityRank(a.finding.severity) - severityRank(b.finding.severity),
+      )
+    // A filtered finding is not evidence that an earlier issue was fixed.
+    const complete =
+      pr.changedFiles === files.length &&
+      unanchored.length === 0 &&
+      visible.length === anchored.length
     const plan = planReviewThreads(
-      anchored,
+      visible,
       threads,
       complete && result.verdict !== 'comment',
+      settings.maxInlineComments,
     )
-    const event = reviewEventForVerdict(
-      result.verdict,
-      this.settings.blockOnRequestChanges,
+    const body = composeReviewBody(
+      decision,
+      unanchored,
+      plan.overflow,
+      anchored.length - visible.length,
     )
-    const body = composeReviewBody(result, unanchored)
     const review = await github.submitReview({
       installationId: run.installationId,
       repoFullName: run.repoFullName,
       pullRequestNumber: run.prNumber,
       headSha: run.headSha,
       body,
-      event,
+      event: decision.event,
       comments: plan.comments,
     })
     const saved = await store.updateReviewRun(run.id, {
@@ -126,7 +147,7 @@ export class ReviewPublication {
     }
     return {
       body,
-      event,
+      ...decision,
       unanchored: unanchored.length,
       changes,
       suppressed: plan.suppressed,
@@ -150,14 +171,33 @@ function toStoredFindings(
 }
 
 function composeReviewBody(
-  result: ReviewResult,
+  decision: ReviewDecision,
   unanchored: UnanchoredFinding[],
+  overflow: ReviewFinding[],
+  hidden: number,
 ): string {
-  const verdict =
-    result.verdict === 'approve'
+  const heading =
+    decision.event === 'APPROVE'
       ? 'Approve'
-      : result.verdict === 'request_changes'
+      : decision.event === 'REQUEST_CHANGES'
         ? 'Request changes'
         : 'Comment'
-  return `**${verdict}**\n\n${result.summary}${buildUnanchoredSection(unanchored)}`
+  let body = `**${heading}**\n\n${decision.summary}`
+  if (hidden)
+    body += `\n\nFindings below the inline threshold: ${hidden}. See the dashboard for details.`
+  body += buildUnanchoredSection(unanchored)
+  if (overflow.length) {
+    body += '\n\n### Additional findings\n'
+    for (const finding of overflow) {
+      body += `\n- \`${finding.path}:${finding.line}\` ${formatFindingBody(finding)}`
+    }
+  }
+  // Both the GitHub review and check adapters cap their payload at 60k.
+  if (body.length > 60_000) {
+    return (
+      body.slice(0, 59_900) +
+      '\n\nReview truncated. See the dashboard for all findings.'
+    )
+  }
+  return body
 }

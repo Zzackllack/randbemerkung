@@ -37,7 +37,12 @@ it('keeps moved findings on their existing live discussion, updating only change
   const existing = prior({ line: 16 })
   const moved = { ...entry, finding: { ...entry.finding, line: 16 } }
   const same = planReviewThreads([moved], [existing], true)
-  assert.deepEqual(same, { comments: [], changes: [], suppressed: 1 })
+  assert.deepEqual(same, {
+    comments: [],
+    changes: [],
+    overflow: [],
+    suppressed: 1,
+  })
   const changed = {
     ...moved,
     finding: { ...moved.finding, body: 'Return only if still valid.' },
@@ -54,7 +59,12 @@ it('keeps moved findings on their existing live discussion, updating only change
     { canUpdate: false },
   ]) {
     const plan = planReviewThreads([changed], [{ ...existing, ...flags }], true)
-    assert.deepEqual(plan, { comments: [], changes: [], suppressed: 1 })
+    assert.deepEqual(plan, {
+      comments: [],
+      changes: [],
+      overflow: [],
+      suppressed: 1,
+    })
   }
 })
 
@@ -75,7 +85,12 @@ it('re-anchors outdated findings after a rename, preserving resolved and replied
     { canResolve: false },
   ]) {
     const guarded = planReviewThreads([next], [{ ...old, ...flags }], true)
-    assert.deepEqual(guarded, { comments: [], changes: [], suppressed: 1 })
+    assert.deepEqual(guarded, {
+      comments: [],
+      changes: [],
+      overflow: [],
+      suppressed: 1,
+    })
   }
 })
 
@@ -131,4 +146,22 @@ it('deduplicates repeated findings without hiding another occurrence or a differ
     true,
   )
   assert.equal(newCode.comments.length, 1)
+})
+
+it('counts only new threads and keeps a moved discussion open if the cap prevents replacement', () => {
+  const live = prior()
+  const next = {
+    ...entry,
+    finding: { ...entry.finding, line: 11, title: 'Other issue' },
+  }
+  const limited = planReviewThreads([entry, next], [live], true, 1)
+  assert.equal(limited.comments[0]?.line, 11)
+  assert.equal(limited.suppressed, 1)
+  assert.deepEqual(limited.overflow, [])
+
+  const moved = prior({ outdated: true, line: null })
+  const bodyOnly = planReviewThreads([entry, entry], [moved], true, 0)
+  assert.deepEqual(bodyOnly.overflow, [entry.finding])
+  assert.deepEqual(bodyOnly.comments, [])
+  assert.deepEqual(bodyOnly.changes, [])
 })

@@ -94,7 +94,12 @@ it('preserves audit history on disk and pages by ID despite tied timestamps and 
   try {
     for (let i = 1; i <= AUDIT_PAGE_SIZE + 1; i++) {
       await store.saveSettings(
-        { ...defaults, checkName: `Check ${i}` },
+        {
+          ...defaults,
+          checkName: `Check ${i}`,
+          maxInlineComments: i,
+          failCheckSeverity: 'minor',
+        },
         defaults,
         audit,
       )
@@ -105,6 +110,9 @@ it('preserves audit history on disk and pages by ID despite tied timestamps and 
   const restarted = openDatabase(file)
   t.after(() => restarted.close())
   const reader = createReviewStore(restarted.db)
+  const saved = await reader.getSettings(defaults)
+  assert.equal(saved.maxInlineComments, AUDIT_PAGE_SIZE + 1)
+  assert.equal(saved.failCheckSeverity, 'minor')
   const page = await reader.getAuditPage({})
   assert.equal(page.events.length, AUDIT_PAGE_SIZE)
   assert.equal(page.nextBefore, 2)
@@ -127,7 +135,12 @@ it('preserves audit history on disk and pages by ID despite tied timestamps and 
       action: {
         kind: 'settings',
         previous: defaults,
-        settings: { ...defaults, checkName: 'Check 1' },
+        settings: {
+          ...defaults,
+          checkName: 'Check 1',
+          maxInlineComments: 1,
+          failCheckSeverity: 'minor',
+        },
       },
     },
   ])
@@ -167,9 +180,20 @@ it('keeps reviews enabled for legacy settings and reads old audit snapshots', as
       JSON.stringify({ kind: 'settings', previous: legacy, settings: legacy }),
     )
 
-  const expected = { ...legacy, reviewDocsOnly: true }
+  const expected = {
+    ...REVIEW_SETTINGS_DEFAULTS,
+    ...legacy,
+    reviewDocsOnly: true,
+  }
   assert.deepEqual(await store.getSettings(defaults), expected)
-  const disabled = { ...expected, reviewDocsOnly: false }
+  const disabled = {
+    ...expected,
+    reviewDocsOnly: false,
+    minInlineSeverity: 'major',
+    requestChangesSeverity: 'minor',
+    failCheckSeverity: 'blocker',
+    maxInlineComments: 0,
+  } as const
   await store.saveSettings(disabled, defaults, audit)
   assert.deepEqual(await store.getSettings(defaults), disabled)
   assert.deepEqual(

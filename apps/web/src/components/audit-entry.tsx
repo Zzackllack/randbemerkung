@@ -16,13 +16,17 @@ const settingNames = {
   defaultModel: 'Default model',
   checkName: 'Check name',
   blockOnRequestChanges: 'Block merge on request changes',
+  minInlineSeverity: 'Minimum inline severity',
+  requestChangesSeverity: 'Request changes severity',
+  failCheckSeverity: 'Fail check severity',
+  maxInlineComments: 'Maximum inline comments',
   reviewDrafts: 'Review drafts',
   reviewDocsOnly: 'Review documentation-only pull requests',
   reviewForks: 'Review forks',
   reviewBots: 'Review bot authors',
 } satisfies Record<keyof SettingsAction['settings'], string>
 
-function settingValue(value: string | boolean) {
+function settingValue(value: string | boolean | number) {
   return typeof value === 'boolean' ? (value ? 'On' : 'Off') : value
 }
 

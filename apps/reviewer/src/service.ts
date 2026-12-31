@@ -6,7 +6,6 @@ import {
   type AuditContext,
   type AuditQuery,
   type CreateReviewRunInput,
-  checkConclusionForRun,
   evaluatePullRequestPolicy,
   type GitHubGateway,
   type IngestionOutcome,
@@ -16,8 +15,8 @@ import {
   type PullRequestEvent,
   REVIEW_SETTINGS_DEFAULTS,
   type RepositoryModel,
+  type ReviewDecision,
   ReviewFailure,
-  type ReviewResult,
   type ReviewRun,
   type ReviewRunDetail,
   type ReviewSettings,
@@ -28,6 +27,7 @@ import {
   reviewSettingsSchema,
   type SetRepositoryModelInput,
   type SetupStatus,
+  updateSettingsInputSchema,
 } from '@randbemerkung/core'
 import type { InstallationWebhookEvent } from '@randbemerkung/github'
 import { ReviewCheck } from './check'
@@ -112,7 +112,11 @@ export class ReviewService {
     input: unknown,
     actor?: AuditActor,
   ): Promise<ReviewSettings> {
-    const settings = reviewSettingsSchema.parse(input)
+    const update = updateSettingsInputSchema.parse(input)
+    const settings = reviewSettingsSchema.parse({
+      ...(await this.getSettings()),
+      ...update,
+    })
     await this.store.saveSettings(settings, this.defaultSettings(), {
       actor: actor ?? null,
     })
@@ -370,23 +374,20 @@ export class ReviewService {
 
       stage = 'publishing the GitHub review'
       const published = await publication.publish(result)
-      const conclusion = checkConclusionForRun(
-        result.verdict,
-        settings.blockOnRequestChanges,
-      )
+      const { verdict, conclusion, summary } = published
       access.signal.throwIfAborted()
       stage = 'completing the GitHub check'
       const completedCheck = await check.finish(
         conclusion,
-        checkTitle(check.name, result.verdict, settings),
+        checkTitle(check.name, published),
         published.body,
       )
 
       stage = 'saving the completed review'
       const finished = await this.store.updateReviewRun(runId, {
         status: 'completed',
-        verdict: result.verdict,
-        summary: result.summary,
+        verdict,
+        summary,
         ...completedCheck,
         finishedAt: this.timestamp(),
         error: null,
@@ -396,7 +397,7 @@ export class ReviewService {
         runId,
         repo: run.repoFullName,
         pr: run.prNumber,
-        verdict: result.verdict,
+        verdict,
         requestedModel: run.model,
         effectiveModel,
         reviewEvent: published.event,
@@ -598,16 +599,15 @@ export class ReviewService {
   }
 }
 
-function checkTitle(
-  checkName: string,
-  verdict: ReviewResult['verdict'],
-  settings: ReviewSettings,
-): string {
-  if (verdict === 'approve') return `${checkName}: approved`
-  if (verdict === 'comment') return `${checkName}: notes posted`
-  return settings.blockOnRequestChanges
-    ? `${checkName}: changes requested`
-    : `${checkName}: changes suggested`
+function checkTitle(checkName: string, decision: ReviewDecision): string {
+  if (decision.event === 'APPROVE') return `${checkName}: approved`
+  if (decision.event === 'REQUEST_CHANGES')
+    return `${checkName}: changes requested`
+  if (decision.conclusion === 'failure')
+    return `${checkName}: severity threshold reached`
+  if (decision.verdict === 'request_changes')
+    return `${checkName}: changes suggested`
+  return `${checkName}: notes posted`
 }
 
 function formatError(error: unknown, stage: string): string {

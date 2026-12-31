@@ -31,7 +31,7 @@ export const reviewFindingSchema = z.object({
   line: z.number().int().positive(),
   startLine: z.number().int().positive().optional(),
   side: diffSideSchema.default('RIGHT'),
-  severity: findingSeveritySchema.default('minor'),
+  severity: findingSeveritySchema,
   title: z.string().trim().min(1).max(160).optional(),
   body: z.string().trim().min(1).max(8000),
 })
@@ -67,7 +67,15 @@ export type RunStatus = z.infer<typeof runStatusSchema>
 export const checkConclusionSchema = z.enum(['success', 'failure', 'neutral'])
 export type CheckConclusion = z.infer<typeof checkConclusionSchema>
 
+export const findingPolicySchema = z.object({
+  minInlineSeverity: findingSeveritySchema,
+  requestChangesSeverity: findingSeveritySchema,
+  failCheckSeverity: findingSeveritySchema,
+  maxInlineComments: z.number().int().min(0).max(50),
+})
+
 export const reviewSettingsSchema = z.object({
+  ...findingPolicySchema.shape,
   defaultModel: z.string().trim().pipe(modelIdSchema),
   checkName: z.string().trim().min(1).max(64),
   blockOnRequestChanges: z.boolean(),
@@ -81,7 +89,15 @@ export type ReviewSettings = z.infer<typeof reviewSettingsSchema>
 
 export const DEFAULT_MODEL = 'go-kimi-k3'
 
+export const FINDING_POLICY_DEFAULTS = {
+  minInlineSeverity: 'nit',
+  requestChangesSeverity: 'major',
+  failCheckSeverity: 'major',
+  maxInlineComments: 50,
+} satisfies z.infer<typeof findingPolicySchema>
+
 export const REVIEW_SETTINGS_DEFAULTS: ReviewSettings = {
+  ...FINDING_POLICY_DEFAULTS,
   defaultModel: DEFAULT_MODEL,
   checkName: 'Randbemerkung',
   blockOnRequestChanges: true,
@@ -89,24 +105,4 @@ export const REVIEW_SETTINGS_DEFAULTS: ReviewSettings = {
   reviewForks: false,
   reviewBots: false,
   reviewDocsOnly: true,
-}
-
-export function reviewEventForVerdict(
-  verdict: ReviewVerdict,
-  blockOnRequestChanges: boolean,
-): ReviewEvent {
-  if (verdict === 'approve') return 'APPROVE'
-  if (verdict === 'request_changes') {
-    return blockOnRequestChanges ? 'REQUEST_CHANGES' : 'COMMENT'
-  }
-  return 'COMMENT'
-}
-
-export function checkConclusionForRun(
-  verdict: ReviewVerdict,
-  blockOnRequestChanges: boolean,
-): CheckConclusion {
-  return verdict === 'request_changes' && blockOnRequestChanges
-    ? 'failure'
-    : 'success'
 }

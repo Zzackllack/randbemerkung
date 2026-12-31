@@ -576,3 +576,45 @@ describe('durable dashboard history', () => {
     assert.deepEqual((await history('?before=3')).events, events.slice(-2))
   })
 })
+
+it('preserves thresholds on legacy saves and rejects invalid settings without auditing a change', async (t) => {
+  const { app, service } = createTestApp(t)
+  const put = (settings: unknown) =>
+    app.request('/api/settings', {
+      method: 'PUT',
+      headers: authHeaders(actorHeaders),
+      body: JSON.stringify(settings),
+    })
+  const policy = {
+    ...(await service.getSettings()),
+    minInlineSeverity: 'minor',
+    maxInlineComments: 0,
+    requestChangesSeverity: 'minor',
+    failCheckSeverity: 'nit',
+  }
+  assert.equal((await put(policy)).status, 200)
+  const oldDashboard = {
+    defaultModel: policy.defaultModel,
+    checkName: 'Renamed',
+    blockOnRequestChanges: true,
+    reviewBots: false,
+    reviewDrafts: false,
+    reviewForks: false,
+    reviewDocsOnly: true,
+  }
+  assert.equal((await put(oldDashboard)).status, 200)
+  assert.equal(
+    (await put({ ...policy, failCheckSeverity: 'unknown' })).status,
+    400,
+  )
+  assert.equal((await put({ ...policy, maxInlineComments: -1 })).status, 400)
+  const expected = { ...policy, checkName: 'Renamed' }
+  assert.deepEqual(await service.getSettings(), expected)
+  const { events } = await service.getAuditPage({})
+  assert.equal(events.length, 2)
+  assert.deepEqual(events[0]?.action, {
+    kind: 'settings',
+    previous: policy,
+    settings: expected,
+  })
+})

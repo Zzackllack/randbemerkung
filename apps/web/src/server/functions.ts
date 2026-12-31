@@ -1,7 +1,7 @@
 import {
   auditQuerySchema,
-  reviewSettingsSchema,
   setRepositoryModelInputSchema,
+  updateSettingsInputSchema,
 } from '@randbemerkung/core'
 import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
@@ -88,7 +88,7 @@ export const getSettings = createServerFn({ method: 'GET' })
 
 export const saveSettings = createServerFn({ method: 'POST' })
   .middleware([requireAdmin])
-  .validator((input: unknown) => reviewSettingsSchema.parse(input))
+  .validator((input: unknown) => updateSettingsInputSchema.parse(input))
   .handler(async ({ data, context }) => {
     const { updateSettings } = await import('./reviewer.server')
     return updateSettings(data, context.actor)

@@ -5,6 +5,7 @@ import {
 } from '@randbemerkung/core'
 import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
+import { brandingInputSchema } from '../lib/branding'
 import { requireAdmin, requireUser } from './auth-middleware'
 
 const idInputSchema = z.object({
@@ -120,4 +121,24 @@ export const simulatePr = createServerFn({ method: 'POST' })
   .handler(async ({ context }) => {
     const { simulatePullRequest } = await import('./reviewer.server')
     return simulatePullRequest(context.actor)
+  })
+
+export const getBrandingHistory = createServerFn({ method: 'GET' })
+  .middleware([requireAdmin])
+  .handler(async () => {
+    const { getWebAuth } = await import('./auth')
+    const { listBrandingChanges } = await import('./branding.server')
+    return listBrandingChanges(getWebAuth().db)
+  })
+
+export const updateBranding = createServerFn({ method: 'POST' })
+  .middleware([requireAdmin])
+  .validator((input: unknown) => brandingInputSchema.parse(input))
+  .handler(async ({ data, context }) => {
+    const { getWebAuth } = await import('./auth')
+    const { readBranding, saveBranding } = await import('./branding.server')
+    const { publicBranding, resolveAvatar } = await import('./avatar.server')
+    const db = getWebAuth().db
+    const avatar = resolveAvatar(data.avatar, readBranding(db))
+    return publicBranding(saveBranding(db, { ...data, avatar }, context.actor))
   })

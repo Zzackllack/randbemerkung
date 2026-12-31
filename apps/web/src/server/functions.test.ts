@@ -3,9 +3,11 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import { join } from 'node:path'
 import { after, before, describe, it } from 'node:test'
 import { REVIEW_SETTINGS_DEFAULTS } from '@randbemerkung/core'
+import { ZLB_BRANDING } from '../lib/branding'
 import { closeWebAuthForTests, getWebAuth } from './auth'
 import {
   getAuditPage,
+  getBrandingHistory,
   getModels,
   getOverview,
   getRepositoryModels,
@@ -19,6 +21,7 @@ import {
   saveSettings,
   setInstallationAllowed,
   simulatePr,
+  updateBranding,
 } from './functions'
 import {
   createLocalAdminForAuth,
@@ -158,6 +161,8 @@ describe('protected Start server functions', () => {
   it('rejects unauthenticated calls to every exported server function with 401', async () => {
     const cases: Array<[string, unknown, unknown]> = [
       ['getSetupStatus', getSetupStatus, undefined],
+      ['getBrandingHistory', getBrandingHistory, undefined],
+      ['updateBranding', updateBranding, ZLB_BRANDING],
       ['getAuditPage', getAuditPage, {}],
       ['getOverview', getOverview, undefined],
       ['listRuns', listRuns, undefined],
@@ -213,6 +218,8 @@ describe('protected Start server functions', () => {
 
     const adminOnly: Array<[string, unknown, unknown]> = [
       ['getSetupStatus', getSetupStatus, undefined],
+      ['getBrandingHistory', getBrandingHistory, undefined],
+      ['updateBranding', updateBranding, ZLB_BRANDING],
       ['getAuditPage', getAuditPage, {}],
       ['retryRun', retryRun, { id: 'run-1' }],
       [
@@ -245,6 +252,8 @@ describe('protected Start server functions', () => {
   it('allows admins through the middleware for setup and mutations', async () => {
     const adminOnly: Array<[string, unknown, unknown]> = [
       ['getSetupStatus', getSetupStatus, undefined],
+      ['getBrandingHistory', getBrandingHistory, undefined],
+      ['updateBranding', updateBranding, ZLB_BRANDING],
       ['getAuditPage', getAuditPage, {}],
       ['retryRun', retryRun, { id: 'run-1' }],
       [

@@ -5,6 +5,7 @@ import {
   AUDIT_ACTOR_EMAIL_HEADER,
   AUDIT_ACTOR_ID_HEADER,
   AUDIT_ACTOR_ROLE_HEADER,
+  auditPageSchema,
   type GitHubGateway,
   REVIEW_SETTINGS_DEFAULTS,
   setupStatusSchema,
@@ -468,5 +469,110 @@ describe('repository model API', () => {
     assert.deepEqual(await list(), {
       repositories: [{ ...repository, model: null }],
     })
+  })
+})
+
+describe('durable dashboard history', () => {
+  it('records only committed operator actions, including actorless API changes', async (t) => {
+    const { app, service } = createTestApp(t)
+    await service.ensureDemoInstallation()
+    await service.simulateDemoPullRequest()
+    const history = async (suffix = '') => {
+      const response = await app.request(`/api/audit${suffix}`, {
+        headers: authHeaders(),
+      })
+      assert.equal(response.status, 200)
+      assert.match(response.headers.get('cache-control') ?? '', /no-store/)
+      return auditPageSchema.parse(await response.json())
+    }
+    assert.equal((await app.request('/api/audit')).status, 401)
+    for (const bad of ['0', '-1', '1.5', '1x', '9007199254740992']) {
+      assert.equal(
+        (
+          await app.request(`/api/audit?before=${bad}`, {
+            headers: authHeaders(),
+          })
+        ).status,
+        400,
+      )
+    }
+    assert.deepEqual(await history(), { events: [], nextBefore: null })
+    const write = (
+      path: string,
+      method: string,
+      body: unknown,
+      withActor = true,
+    ) =>
+      app.request(`/api/${path}`, {
+        method,
+        headers: authHeaders(withActor ? actorHeaders : {}),
+        body: JSON.stringify(body),
+      })
+    const settings = {
+      ...REVIEW_SETTINGS_DEFAULTS,
+      reviewBots: true,
+      privateExtra: 'never persist',
+    }
+    assert.equal((await write('settings', 'PUT', settings)).status, 200)
+    const target = {
+      installationId: DEMO_INSTALLATION_ID,
+      repositoryId: DEMO_REPOSITORY_ID,
+    }
+    for (const model of ['special', 'special', null]) {
+      assert.equal(
+        (await write('repository-models', 'PUT', { ...target, model })).status,
+        200,
+      )
+    }
+    assert.equal(
+      (await write('demo/simulate', 'POST', { title: 'never persist' })).status,
+      202,
+    )
+    assert.equal((await write('runs/run-2/retry', 'POST', {})).status, 202)
+    const path = `installations/${DEMO_INSTALLATION_ID}`
+    assert.equal(
+      (await write(path, 'PATCH', { allowed: false }, false)).status,
+      200,
+    )
+    assert.equal((await write(path, 'PATCH', { allowed: false })).status, 200)
+    assert.equal((await write('demo/simulate', 'POST', {})).status, 202)
+    assert.equal(
+      (await write('repository-models', 'PUT', { ...target, model: 'other' }))
+        .status,
+      404,
+    )
+    assert.equal((await write('settings', 'PUT', {})).status, 400)
+
+    const { events } = await history()
+    assert.deepEqual(
+      events.map(({ action }) => action.kind),
+      [
+        'installation_access',
+        'retry',
+        'simulation',
+        'repository_model',
+        'repository_model',
+        'settings',
+      ],
+    )
+    assert.equal(events[0]?.actor, null)
+    for (const entry of events.slice(1)) assert.deepEqual(entry.actor, actor)
+    assert.deepEqual(events[3]?.action, {
+      kind: 'repository_model',
+      ...target,
+      fullName: DEMO_REPOSITORY,
+      previousModel: 'special',
+      model: null,
+    })
+    assert.deepEqual(events[5]?.action, {
+      kind: 'settings',
+      previous: {
+        ...REVIEW_SETTINGS_DEFAULTS,
+        defaultModel: config.defaultModel,
+      },
+      settings: { ...REVIEW_SETTINGS_DEFAULTS, reviewBots: true },
+    })
+    assert.doesNotMatch(JSON.stringify(events), /never persist|dashboard-token/)
+    assert.deepEqual((await history('?before=3')).events, events.slice(-2))
   })
 })

@@ -1,5 +1,11 @@
 import type { AgentRunInput } from './agent'
-import type { RepositoryModel, SetRepositoryModelInput } from './api'
+import type {
+  AuditActor,
+  AuditPage,
+  AuditQuery,
+  RepositoryModel,
+  SetRepositoryModelInput,
+} from './api'
 import type { PullRequestEvent, PullRequestPolicyInput } from './events'
 import type {
   CheckConclusion,
@@ -120,13 +126,24 @@ export interface RunCounts {
   failed: number
 }
 
+// A missing context denotes an automatic write. A null actor denotes an
+// authenticated private API call without dashboard identity metadata.
+export interface AuditContext {
+  actor: AuditActor | null
+}
+
+export type RunAudit = AuditContext &
+  ({ kind: 'simulation' } | { kind: 'retry'; sourceRunId: string })
+
 export interface ReviewStore {
+  getAuditPage(query: AuditQuery): Promise<AuditPage>
   upsertInstallation(input: InstallationRecord): Promise<Installation>
   getInstallation(id: number): Promise<Installation | null>
   listInstallations(): Promise<Installation[]>
   setInstallationAllowed(
     id: number,
     allowed: boolean,
+    audit?: AuditContext,
   ): Promise<Installation | null>
   saveRepository(input: {
     id: number
@@ -137,9 +154,13 @@ export interface ReviewStore {
   listRepositoryModels(): Promise<RepositoryModel[]>
   setRepositoryModel(
     input: SetRepositoryModelInput,
+    audit: AuditContext,
   ): Promise<RepositoryModel | null>
 
-  createReviewRun(input: CreateReviewRunInput): Promise<ReviewRun>
+  createReviewRun(
+    input: CreateReviewRunInput,
+    audit?: RunAudit,
+  ): Promise<ReviewRun>
   getReviewRun(id: string): Promise<ReviewRun | null>
   getReviewRunDetail(id: string): Promise<ReviewRunDetail | null>
   listReviewRuns(options?: { limit?: number }): Promise<ReviewRun[]>
@@ -155,7 +176,11 @@ export interface ReviewStore {
   getRunCounts(): Promise<RunCounts>
 
   getSettings(defaults: ReviewSettings): Promise<ReviewSettings>
-  saveSettings(settings: ReviewSettings): Promise<void>
+  saveSettings(
+    settings: ReviewSettings,
+    defaults: ReviewSettings,
+    audit: AuditContext,
+  ): Promise<void>
 }
 
 export interface GitHubPullRequestFile {

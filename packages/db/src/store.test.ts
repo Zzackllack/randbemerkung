@@ -79,7 +79,7 @@ it('keeps models on rename, clears them on transfer and rejects stale writes', a
   }
   const choice = { installationId: 42, repositoryId: 100, model: 'go-special' }
   assert.equal((await store.saveRepository(repo)).model, null)
-  assert.deepEqual(await store.setRepositoryModel(choice), {
+  assert.deepEqual(await store.setRepositoryModel(choice, { actor: null }), {
     ...choice,
     fullName: repo.fullName,
   })
@@ -99,7 +99,7 @@ it('keeps models on rename, clears them on transfer and rejects stale writes', a
     fullName: 'other/tools',
   })
   assert.equal(transferred.model, null)
-  assert.equal(await store.setRepositoryModel(choice), null)
+  assert.equal(await store.setRepositoryModel(choice, { actor: null }), null)
   assert.deepEqual(await store.listRepositoryModels(), [
     replacement,
     transferred,

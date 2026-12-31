@@ -51,9 +51,12 @@ export class InstallationAccess {
   }
 
   async setAllowed(id: number, allowed: boolean, actor?: AuditActor) {
-    const installation = await this.store.setInstallationAllowed(id, allowed)
+    const installation = await this.store.setInstallationAllowed(id, allowed, {
+      actor: actor ?? null,
+    })
     if (installation) {
       if (!canReview(installation)) this.cancel(id)
+      if (allowed && installation.state !== 'active') return installation
       this.logger.info('installation_allowlist_updated', {
         installationId: id,
         accountLogin: installation.accountLogin,

@@ -206,3 +206,69 @@ export type AuditActor = z.infer<typeof auditActorSchema>
 export const AUDIT_ACTOR_ID_HEADER = 'x-randbemerkung-actor-id'
 export const AUDIT_ACTOR_EMAIL_HEADER = 'x-randbemerkung-actor-email'
 export const AUDIT_ACTOR_ROLE_HEADER = 'x-randbemerkung-actor-role'
+
+// Keep historical events readable when new settings are added. Never copy
+// arbitrary request bodies, review text or future credentials into this log.
+const auditedSettingsSchema = reviewSettingsSchema.pick({
+  defaultModel: true,
+  checkName: true,
+  blockOnRequestChanges: true,
+  reviewDrafts: true,
+  reviewForks: true,
+  reviewBots: true,
+})
+
+const auditedRun = {
+  runId: z.string().min(1),
+  repoFullName: z.string().min(1),
+  prNumber: z.number().int().positive(),
+}
+
+export const auditActionSchema = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('installation_access'),
+    installationId: z.number().int().positive(),
+    accountLogin: z.string().min(1),
+    allowed: z.boolean(),
+  }),
+  z.object({
+    kind: z.literal('repository_model'),
+    installationId: z.number().int().positive(),
+    repositoryId: z.number().int().positive(),
+    fullName: z.string().min(1),
+    previousModel: modelIdSchema.nullable(),
+    model: modelIdSchema.nullable(),
+  }),
+  z.object({
+    kind: z.literal('settings'),
+    previous: auditedSettingsSchema,
+    settings: auditedSettingsSchema,
+  }),
+  z.object({
+    kind: z.literal('retry'),
+    ...auditedRun,
+    sourceRunId: z.string().min(1),
+  }),
+  z.object({ kind: z.literal('simulation'), ...auditedRun }),
+])
+export type AuditAction = z.infer<typeof auditActionSchema>
+
+export const auditEventSchema = z.object({
+  id: z.number().int().positive(),
+  createdAt: z.iso.datetime(),
+  actor: auditActorSchema.nullable(),
+  action: auditActionSchema,
+})
+export type AuditEvent = z.infer<typeof auditEventSchema>
+
+export const auditQuerySchema = z.strictObject({
+  before: z.number().int().positive().optional(),
+})
+export type AuditQuery = z.infer<typeof auditQuerySchema>
+
+export const AUDIT_PAGE_SIZE = 25
+export const auditPageSchema = z.object({
+  events: z.array(auditEventSchema).max(AUDIT_PAGE_SIZE),
+  nextBefore: z.number().int().positive().nullable(),
+})
+export type AuditPage = z.infer<typeof auditPageSchema>

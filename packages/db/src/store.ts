@@ -1,4 +1,6 @@
 import {
+  type AuditContext,
+  type AuditQuery,
   type CreateReviewRunInput,
   type Installation,
   type InstallationRecord,
@@ -10,6 +12,7 @@ import {
   type ReviewRunDetail,
   type ReviewSettings,
   type ReviewStore,
+  type RunAudit,
   type RunCounts,
   type RunPatch,
   type RunStatus,
@@ -18,6 +21,7 @@ import {
   type StoredFinding,
 } from '@randbemerkung/core'
 import { and, count, desc, eq, inArray, isNotNull, ne, sql } from 'drizzle-orm'
+import { readAuditPage, recordAudit } from './audit'
 import type { AppDatabase } from './database'
 import {
   installations,
@@ -104,21 +108,48 @@ export class SqliteReviewStore implements ReviewStore {
       .all()
   }
 
+  async getAuditPage(query: AuditQuery) {
+    return readAuditPage(this.db, query)
+  }
+
   async setInstallationAllowed(
     id: number,
     allowed: boolean,
+    audit?: AuditContext,
   ): Promise<Installation | null> {
-    this.db
-      .update(installations)
-      .set({ allowed, updatedAt: this.timestamp() })
-      .where(
-        and(
-          eq(installations.id, id),
-          allowed ? eq(installations.state, 'active') : undefined,
-        ),
-      )
-      .run()
-    return this.getInstallation(id)
+    const timestamp = this.timestamp()
+    return this.db.transaction((tx) => {
+      const updated = tx
+        .update(installations)
+        .set({ allowed, updatedAt: timestamp })
+        .where(
+          and(
+            eq(installations.id, id),
+            ne(installations.allowed, allowed),
+            allowed ? eq(installations.state, 'active') : undefined,
+          ),
+        )
+        .returning()
+        .get()
+      if (!updated) {
+        // The API distinguishes an inactive installation from a missing one.
+        return (
+          tx
+            .select()
+            .from(installations)
+            .where(eq(installations.id, id))
+            .get() ?? null
+        )
+      }
+      if (audit)
+        recordAudit(tx, timestamp, audit, {
+          kind: 'installation_access',
+          installationId: id,
+          accountLogin: updated.accountLogin,
+          allowed,
+        })
+      return updated
+    })
   }
 
   async saveRepository(input: {
@@ -181,45 +212,78 @@ export class SqliteReviewStore implements ReviewStore {
 
   async setRepositoryModel(
     input: SetRepositoryModelInput,
+    audit: AuditContext,
   ): Promise<RepositoryModel | null> {
-    // Check access and identity in the write itself, even for a stale UI.
-    return (
-      this.db
+    const timestamp = this.timestamp()
+    return this.db.transaction((tx) => {
+      const target = and(
+        eq(repositories.id, input.repositoryId),
+        eq(repositories.installationId, input.installationId),
+        this.allowedRepositories(),
+      )
+      const previous = tx
+        .select(repositoryModelColumns)
+        .from(repositories)
+        .where(target)
+        .get()
+      if (!previous || previous.model === input.model) return previous ?? null
+      const updated = tx
         .update(repositories)
-        .set({ model: input.model, updatedAt: this.timestamp() })
-        .where(
-          and(
-            eq(repositories.id, input.repositoryId),
-            eq(repositories.installationId, input.installationId),
-            this.allowedRepositories(),
-          ),
-        )
+        .set({ model: input.model, updatedAt: timestamp })
+        .where(target)
         .returning(repositoryModelColumns)
-        .get() ?? null
-    )
+        .get()
+      if (!updated) return null
+      recordAudit(tx, timestamp, audit, {
+        kind: 'repository_model',
+        ...updated,
+        previousModel: previous.model,
+      })
+      return updated
+    })
   }
 
-  async createReviewRun(input: CreateReviewRunInput): Promise<ReviewRun> {
-    this.db
-      .insert(reviewRuns)
-      .values({
-        id: input.id,
-        installationId: input.installationId,
-        repoFullName: input.repoFullName,
-        prNumber: input.prNumber,
-        prTitle: input.prTitle,
-        prAuthor: input.prAuthor,
-        headSha: input.headSha,
-        baseSha: input.baseSha,
-        trigger: input.trigger,
-        status: 'queued',
-        model: input.model,
-        createdAt: this.timestamp(),
-      })
-      .run()
-    const run = await this.getReviewRun(input.id)
-    if (!run) throw new Error('Review run insert did not persist')
-    return run
+  async createReviewRun(
+    input: CreateReviewRunInput,
+    audit?: RunAudit,
+  ): Promise<ReviewRun> {
+    const timestamp = this.timestamp()
+    return this.db.transaction((tx) => {
+      const row = tx
+        .insert(reviewRuns)
+        .values({
+          id: input.id,
+          installationId: input.installationId,
+          repoFullName: input.repoFullName,
+          prNumber: input.prNumber,
+          prTitle: input.prTitle,
+          prAuthor: input.prAuthor,
+          headSha: input.headSha,
+          baseSha: input.baseSha,
+          trigger: input.trigger,
+          status: 'queued',
+          model: input.model,
+          createdAt: timestamp,
+        })
+        .returning()
+        .get()
+      if (audit) {
+        const target = {
+          runId: row.id,
+          repoFullName: row.repoFullName,
+          prNumber: row.prNumber,
+        }
+        recordAudit(
+          tx,
+          timestamp,
+          audit,
+          audit.kind === 'retry'
+            ? { kind: 'retry', ...target, sourceRunId: audit.sourceRunId }
+            : { kind: 'simulation', ...target },
+        )
+      }
+      return mapRun(row)
+    })
   }
 
   async getReviewRun(id: string): Promise<ReviewRun | null> {
@@ -383,39 +447,56 @@ export class SqliteReviewStore implements ReviewStore {
   }
 
   async getSettings(defaults: ReviewSettings): Promise<ReviewSettings> {
-    const row = this.db
-      .select({ value: settingsTable.value })
-      .from(settingsTable)
-      .where(eq(settingsTable.key, SETTINGS_KEY))
-      .get()
-    if (!row) return defaults
-    try {
-      const stored: unknown = JSON.parse(row.value)
-      const merged =
-        stored && typeof stored === 'object' && !Array.isArray(stored)
-          ? { ...defaults, ...stored }
-          : defaults
-      const parsed = reviewSettingsSchema.safeParse(merged)
-      return parsed.success ? parsed.data : defaults
-    } catch {
-      return defaults
-    }
+    return readSettings(this.db, defaults)
   }
 
-  async saveSettings(settings: ReviewSettings): Promise<void> {
+  async saveSettings(
+    settings: ReviewSettings,
+    defaults: ReviewSettings,
+    audit: AuditContext,
+  ): Promise<void> {
     const valid = reviewSettingsSchema.parse(settings)
-    this.db
-      .insert(settingsTable)
-      .values({
-        key: SETTINGS_KEY,
-        value: JSON.stringify(valid),
-        updatedAt: this.timestamp(),
+    const updatedAt = this.timestamp()
+    const value = JSON.stringify(valid)
+    this.db.transaction((tx) => {
+      const previous = readSettings(tx, defaults)
+      tx.insert(settingsTable)
+        .values({ key: SETTINGS_KEY, value, updatedAt })
+        .onConflictDoUpdate({
+          target: settingsTable.key,
+          set: { value, updatedAt },
+        })
+        .run()
+      // Saving the current defaults still pins them across env changes.
+      recordAudit(tx, updatedAt, audit, {
+        kind: 'settings',
+        previous,
+        settings: valid,
       })
-      .onConflictDoUpdate({
-        target: settingsTable.key,
-        set: { value: JSON.stringify(valid), updatedAt: this.timestamp() },
-      })
-      .run()
+    })
+  }
+}
+
+function readSettings(
+  db: Pick<AppDatabase, 'select'>,
+  defaults: ReviewSettings,
+): ReviewSettings {
+  const row = db
+    .select({ value: settingsTable.value })
+    .from(settingsTable)
+    .where(eq(settingsTable.key, SETTINGS_KEY))
+    .get()
+  if (!row) return defaults
+  try {
+    const stored: unknown = JSON.parse(row.value)
+    const merged =
+      stored && typeof stored === 'object' && !Array.isArray(stored)
+        ? { ...defaults, ...stored }
+        : defaults
+    const parsed = reviewSettingsSchema.safeParse(merged)
+    return parsed.success ? parsed.data : defaults
+  } catch {
+    return defaults
   }
 }
 

@@ -3,6 +3,8 @@ import { buildReviewInstructions } from '@randbemerkung/agent'
 import {
   type AgentRunner,
   type AuditActor,
+  type AuditContext,
+  type AuditQuery,
   type CreateReviewRunInput,
   checkConclusionForRun,
   evaluatePullRequestPolicy,
@@ -98,6 +100,10 @@ export class ReviewService {
     }
   }
 
+  async getAuditPage(query: AuditQuery) {
+    return this.store.getAuditPage(query)
+  }
+
   async getSettings(): Promise<ReviewSettings> {
     return this.store.getSettings(this.defaultSettings())
   }
@@ -107,7 +113,9 @@ export class ReviewService {
     actor?: AuditActor,
   ): Promise<ReviewSettings> {
     const settings = reviewSettingsSchema.parse(input)
-    await this.store.saveSettings(settings)
+    await this.store.saveSettings(settings, this.defaultSettings(), {
+      actor: actor ?? null,
+    })
     this.logger.info('settings_updated', {
       defaultModel: settings.defaultModel,
       checkName: settings.checkName,
@@ -141,7 +149,9 @@ export class ReviewService {
     input: SetRepositoryModelInput,
     actor?: AuditActor,
   ): Promise<RepositoryModel | null> {
-    const repository = await this.store.setRepositoryModel(input)
+    const repository = await this.store.setRepositoryModel(input, {
+      actor: actor ?? null,
+    })
     if (repository) {
       this.logger.info('repository_model_updated', {
         ...repository,
@@ -167,8 +177,9 @@ export class ReviewService {
 
   async handlePullRequestEvent(
     event: PullRequestEvent,
-    actor?: AuditActor,
+    demoAudit?: AuditContext,
   ): Promise<IngestionOutcome> {
+    const actor = demoAudit?.actor
     const installation = await this.store.upsertInstallation({
       id: event.installationId,
       accountLogin: event.account.login,
@@ -232,18 +243,21 @@ export class ReviewService {
       return { status: 'ignored', reason: 'duplicate_head' }
     }
 
-    const run = await this.store.createReviewRun({
-      id: this.newId(),
-      installationId: event.installationId,
-      repoFullName: event.repository.fullName,
-      prNumber: event.pullRequest.number,
-      prTitle: event.pullRequest.title,
-      prAuthor: event.pullRequest.authorLogin,
-      headSha: event.pullRequest.headSha,
-      baseSha: event.pullRequest.baseSha,
-      trigger: decision.action,
-      model: repository.model ?? settings.defaultModel,
-    })
+    const run = await this.store.createReviewRun(
+      {
+        id: this.newId(),
+        installationId: event.installationId,
+        repoFullName: event.repository.fullName,
+        prNumber: event.pullRequest.number,
+        prTitle: event.pullRequest.title,
+        prAuthor: event.pullRequest.authorLogin,
+        headSha: event.pullRequest.headSha,
+        baseSha: event.pullRequest.baseSha,
+        trigger: decision.action,
+        model: repository.model ?? settings.defaultModel,
+      },
+      demoAudit ? { kind: 'simulation', actor: demoAudit.actor } : undefined,
+    )
 
     this.logger.info('review_queued', {
       ...logBase,
@@ -440,7 +454,11 @@ export class ReviewService {
       trigger: 'manual',
       model: source.model || settings.defaultModel,
     }
-    const run = await this.store.createReviewRun(input)
+    const run = await this.store.createReviewRun(input, {
+      kind: 'retry',
+      sourceRunId: source.id,
+      actor: actor ?? null,
+    })
     this.logger.info('review_retry_queued', {
       sourceRunId: source.id,
       runId: run.id,
@@ -509,7 +527,7 @@ export class ReviewService {
 
   async simulateDemoPullRequest(
     input: DemoSimulateInput = {},
-    actor?: AuditActor,
+    audit?: AuditContext,
   ): Promise<IngestionOutcome> {
     if (this.config.mode !== 'demo') {
       throw new Error('Demo mode is disabled')
@@ -543,7 +561,7 @@ export class ReviewService {
         htmlUrl: `https://github.com/${DEMO_REPOSITORY}/pull/${prNumber}`,
       },
     }
-    return this.handlePullRequestEvent(event, actor)
+    return this.handlePullRequestEvent(event, audit)
   }
 }
 

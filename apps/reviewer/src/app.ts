@@ -5,6 +5,7 @@ import {
   AUDIT_ACTOR_ROLE_HEADER,
   type AuditActor,
   auditActorSchema,
+  auditQuerySchema,
   type GitHubGateway,
   type SetupStatus,
   setRepositoryModelInputSchema,
@@ -156,6 +157,19 @@ export function createApp(deps: AppDependencies): Hono<AuditActorEnv> {
     return c.json(status)
   })
 
+  app.get('/api/audit', async (c) => {
+    const { before, ...rest } = c.req.query()
+    const query = auditQuerySchema.parse({
+      ...rest,
+      before:
+        before === undefined
+          ? undefined
+          : parsePositiveInt(before, 'audit cursor'),
+    })
+    c.header('Cache-Control', 'private, no-store')
+    return c.json(await service.getAuditPage(query))
+  })
+
   app.get('/api/runs', async (c) => {
     const rawLimit = c.req.query('limit')
     const limit = rawLimit === undefined ? 100 : Number(rawLimit)
@@ -232,10 +246,9 @@ export function createApp(deps: AppDependencies): Hono<AuditActorEnv> {
     const raw = await c.req.text()
     const body =
       raw.trim() === '' ? {} : simulateBodySchema.parse(parseJson(raw))
-    const outcome = await service.simulateDemoPullRequest(
-      body,
-      getAuditActor(c),
-    )
+    const outcome = await service.simulateDemoPullRequest(body, {
+      actor: getAuditActor(c) ?? null,
+    })
     if (outcome.status === 'queued') {
       queue.enqueue(outcome.runId)
       return c.json({ status: 'queued', runId: outcome.runId }, 202)

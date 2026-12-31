@@ -1,4 +1,6 @@
 import type {
+  AuditAction,
+  AuditActor,
   CheckConclusion,
   DiffSide,
   FindingSeverity,
@@ -98,4 +100,12 @@ export const settings = sqliteTable('settings', {
   key: text('key').primaryKey(),
   value: text('value').notNull(),
   updatedAt: text('updated_at').notNull(),
+})
+
+// No foreign keys to mutable resources. History survives renames and deletion.
+export const auditEvents = sqliteTable('audit_events', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  createdAt: text('created_at').notNull(),
+  actor: text('actor', { mode: 'json' }).$type<AuditActor>(),
+  action: text('action', { mode: 'json' }).$type<AuditAction>().notNull(),
 })

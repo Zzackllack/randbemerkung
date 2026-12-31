@@ -8,7 +8,7 @@ import { config } from '../src/fixtures'
 // configuration in a failed assertion or an integration log.
 it('keeps the dedicated Sysbox service off public ports and personal volumes', () => {
   const text = execFileSync(
-    '/usr/bin/docker',
+    process.env.FIXTURE_DOCKER ?? '/usr/bin/docker',
     [
       'compose',
       '--env-file',

@@ -11,6 +11,7 @@ import { config, offlineWorker } from '../src/fixtures'
 import { makeRepository } from './repository'
 
 it('runs a disposable process fixture via the real bridge, Git and Docker CLI', async (t) => {
+  const docker = process.env.FIXTURE_DOCKER ?? '/usr/bin/docker'
   const image = process.env.FIXTURE_IMAGE
   assert.ok(image && /^randbemerkung-worker-fixture:[a-z0-9-]+$/.test(image))
   const { request, command, runs } = await makeRepository(t)
@@ -24,7 +25,7 @@ it('runs a disposable process fixture via the real bridge, Git and Docker CLI', 
         assert.ok(name)
         workers.push(name)
       }
-      return command(file, args, options)
+      return command(file === '/usr/bin/docker' ? docker : file, args, options)
     },
   )
   const app = createRunnerApp(config, execute, new AbortController().signal)
@@ -70,7 +71,7 @@ it('runs a disposable process fixture via the real bridge, Git and Docker CLI', 
   assert.equal(workers.length, 3)
   for (const name of workers) {
     const containers = execFileSync(
-      '/usr/bin/docker',
+      docker,
       ['ps', '--all', '--quiet', '--filter', `name=${name}`],
       { encoding: 'utf8' },
     )

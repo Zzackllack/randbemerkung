@@ -288,9 +288,9 @@ native OpenCode provider integration instead of the mandatory OpenAI-compatible
 relay, configurable web search/internet egress via a loopback-safe proxy,
 trusted/hardened run modes and allowlists, conversational review replies on
 GitHub threads, scoped review memory with an audit UI, slimmer split
-runner/worker images (`minimal`, `minimal-dev`, `dind-base`), and remaining web
+runner/worker images (`minimal`, `minimal-dev`, `dind-base`), remaining web
 auth follow-ups (live IdP/GitHub OAuth browser proof, optional passkeys,
-durable audit UI) — tracked in
+durable audit UI), and optional codebase indexing — tracked in
 [TODO.md](TODO.md#post-v1-roadmap-agreed-direction-not-started).
 
 ## License

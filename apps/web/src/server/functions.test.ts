@@ -10,6 +10,7 @@ import {
   getRepositoryModels,
   getRun,
   getSettings,
+  getSetupStatus,
   listInstallations,
   listRuns,
   retryRun,
@@ -155,6 +156,7 @@ after(() => {
 describe('protected Start server functions', () => {
   it('rejects unauthenticated calls to every exported server function with 401', async () => {
     const cases: Array<[string, unknown, unknown]> = [
+      ['getSetupStatus', getSetupStatus, undefined],
       ['getOverview', getOverview, undefined],
       ['listRuns', listRuns, undefined],
       ['getRun', getRun, { id: 'run-1' }],
@@ -191,7 +193,7 @@ describe('protected Start server functions', () => {
     }
   })
 
-  it('lets a viewer read but rejects mutations with 403', async () => {
+  it('lets viewers read dashboard data but denies setup and mutations', async () => {
     const reads: Array<[string, unknown, unknown]> = [
       ['getOverview', getOverview, undefined],
       ['listRuns', listRuns, undefined],
@@ -207,7 +209,8 @@ describe('protected Start server functions', () => {
       assert.ok('result' in outcome, `${name} did not run`)
     }
 
-    const mutations: Array<[string, unknown, unknown]> = [
+    const adminOnly: Array<[string, unknown, unknown]> = [
+      ['getSetupStatus', getSetupStatus, undefined],
       ['retryRun', retryRun, { id: 'run-1' }],
       [
         'setInstallationAllowed',
@@ -222,7 +225,7 @@ describe('protected Start server functions', () => {
       ],
       ['simulatePr', simulatePr, undefined],
     ]
-    for (const [name, fn, data] of mutations) {
+    for (const [name, fn, data] of adminOnly) {
       const outcome = await callServerFn(fn, { cookie: viewerCookie, data })
       assert.ok(
         outcome.error instanceof Response,
@@ -236,8 +239,9 @@ describe('protected Start server functions', () => {
     }
   })
 
-  it('lets an admin mutate settings, repository models, installations, retries and demo simulation', async () => {
-    const mutations: Array<[string, unknown, unknown]> = [
+  it('allows admins through the middleware for setup and mutations', async () => {
+    const adminOnly: Array<[string, unknown, unknown]> = [
+      ['getSetupStatus', getSetupStatus, undefined],
       ['retryRun', retryRun, { id: 'run-1' }],
       [
         'setInstallationAllowed',
@@ -252,7 +256,7 @@ describe('protected Start server functions', () => {
       ],
       ['simulatePr', simulatePr, undefined],
     ]
-    for (const [name, fn, data] of mutations) {
+    for (const [name, fn, data] of adminOnly) {
       const outcome = await callServerFn(fn, { cookie: adminCookie, data })
       assert.ok(!outcome.error, `${name} failed for admin`)
       assert.ok('result' in outcome, `${name} did not run`)

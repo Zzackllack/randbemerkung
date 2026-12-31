@@ -13,6 +13,7 @@ import {
   type ReviewRunDetailDto,
   type ReviewRunSummaryDto,
   type ReviewSettings,
+  readBoundedText,
   repositoryModelEnvelopeSchema,
   repositoryModelListSchema,
   retryRunEnvelopeSchema,
@@ -20,9 +21,12 @@ import {
   reviewRunListSchema,
   type SetRepositoryModelInput,
   type SimulatePrEnvelope,
+  serviceUrlSchema,
   settingsEnvelopeSchema,
+  setupStatusSchema,
   simulatePrEnvelopeSchema,
 } from '@randbemerkung/core'
+import type { SetupCheck } from '@/lib/setup'
 
 export class ReviewerApiError extends Error {
   constructor(
@@ -54,11 +58,18 @@ function actorHeaders(actor: AuditActor | undefined): Record<string, string> {
   }
 }
 
-async function reviewerRequest(
+interface ReviewerRequestOptions {
+  method?: string
+  body?: unknown
+  actor?: AuditActor
+}
+
+function sendReviewerRequest(
   path: string,
-  options: { method?: string; body?: unknown; actor?: AuditActor } = {},
-): Promise<unknown> {
-  const { baseUrl, token } = reviewerConnection()
+  options: ReviewerRequestOptions,
+  { baseUrl, token }: ReturnType<typeof reviewerConnection>,
+  timeoutMs: number,
+) {
   const headers: Record<string, string> = {
     accept: 'application/json',
     ...actorHeaders(options.actor),
@@ -66,21 +77,29 @@ async function reviewerRequest(
   if (token) headers.authorization = `Bearer ${token}`
   if (options.body !== undefined) headers['content-type'] = 'application/json'
 
+  return fetch(`${baseUrl}${path}`, {
+    method: options.method ?? 'GET',
+    headers,
+    redirect: 'error',
+    body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+    signal: AbortSignal.timeout(timeoutMs),
+  })
+}
+
+async function reviewerRequest(
+  path: string,
+  options: ReviewerRequestOptions = {},
+): Promise<unknown> {
   let response: Response
   try {
-    response = await fetch(`${baseUrl}${path}`, {
-      method: options.method ?? 'GET',
-      headers,
-      body:
-        options.body !== undefined ? JSON.stringify(options.body) : undefined,
-      signal: AbortSignal.timeout(20_000),
-    })
-  } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error)
-    throw new ReviewerApiError(
-      `Reviewer backend is unreachable at ${baseUrl} (${reason})`,
-      503,
+    response = await sendReviewerRequest(
+      path,
+      options,
+      reviewerConnection(),
+      20_000,
     )
+  } catch {
+    throw new ReviewerApiError('Reviewer backend is unreachable', 503)
   }
 
   const text = await response.text()
@@ -105,6 +124,37 @@ async function reviewerRequest(
   }
 
   return payload
+}
+
+// Setup must work before the reviewer does. Only return known diagnostics,
+// never a configured URL, raw backend error, or arbitrary response fields.
+export async function fetchSetupStatus(actor: AuditActor): Promise<SetupCheck> {
+  const connection = reviewerConnection()
+  if (!connection.token?.trim()) return { state: 'missing-token' }
+  if (!serviceUrlSchema.safeParse(connection.baseUrl).success)
+    return { state: 'invalid-url' }
+
+  const response = await sendReviewerRequest(
+    '/api/setup',
+    { actor },
+    connection,
+    4_000,
+  ).catch(() => null)
+  if (!response) return { state: 'unreachable' }
+  if (!response.ok) {
+    await response.body?.cancel().catch(() => {})
+    if (response.status === 401 || response.status === 403)
+      return { state: 'rejected' }
+    if (response.status === 503) return { state: 'unavailable' }
+    return { state: 'unexpected' }
+  }
+  try {
+    const body = await readBoundedText(response, 4096)
+    const status = setupStatusSchema.parse(JSON.parse(body))
+    return { state: 'connected', status }
+  } catch {
+    return { state: 'unexpected' }
+  }
 }
 
 export async function fetchOverview(actor?: AuditActor): Promise<OverviewDto> {

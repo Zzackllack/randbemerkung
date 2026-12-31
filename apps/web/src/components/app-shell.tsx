@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import {
+  ClipboardList,
   GitPullRequest,
   LayoutDashboard,
   LogOut,
@@ -12,7 +13,7 @@ import { authClient } from '@/lib/auth-client'
 import { displayError } from '@/lib/errors'
 import type { Actor } from '@/server/authz'
 
-const navigation = [
+const mainLinks = [
   { to: '/', label: 'Overview', icon: LayoutDashboard, exact: true },
   { to: '/runs', label: 'Reviews', icon: GitPullRequest, exact: false },
   {
@@ -31,6 +32,18 @@ export function AppShell({
   actor: Actor
   children: ReactNode
 }) {
+  const navigation =
+    actor.role === 'admin'
+      ? [
+          ...mainLinks,
+          {
+            to: '/setup',
+            label: 'Setup',
+            icon: ClipboardList,
+            exact: false,
+          } as const,
+        ]
+      : mainLinks
   return (
     <div className="flex min-h-screen flex-col lg:flex-row">
       <aside className="hidden w-64 shrink-0 flex-col border-r border-line bg-surface/75 backdrop-blur-sm lg:sticky lg:top-0 lg:flex lg:h-screen">
@@ -66,18 +79,15 @@ export function AppShell({
         </div>
         <nav
           aria-label="Main navigation"
-          className="mt-3 flex gap-1 overflow-x-auto"
+          className="mt-3 flex justify-between gap-1 overflow-x-auto p-0.5 sm:justify-start"
         >
           {navigation.map((item) => (
             <Link
               key={item.to}
               to={item.to}
               activeOptions={{ exact: item.exact }}
-              className="nav-link shrink-0 px-2.5 py-1.5 text-xs"
-              activeProps={{
-                className:
-                  'nav-link nav-link-active shrink-0 px-2.5 py-1.5 text-xs',
-              }}
+              className="nav-link shrink-0 flex-col gap-1 px-1 py-1.5 text-[11px] sm:flex-row sm:gap-2 sm:px-2.5 sm:text-xs"
+              activeProps={{ className: 'nav-link-active' }}
             >
               <item.icon aria-hidden="true" className="size-3.5" />
               {item.label}
@@ -128,8 +138,11 @@ function SessionBox({
   if (compact) {
     return (
       <div className="flex min-w-0 flex-col items-end gap-1">
-        <div className="flex min-w-0 items-center gap-2">
-          <span className="truncate text-xs text-muted" title={actor.email}>
+        <div className="flex max-w-full min-w-0 items-center gap-2">
+          <span
+            className="hidden truncate text-xs text-muted sm:block"
+            title={actor.email}
+          >
             {actor.email}
           </span>
           <span
@@ -147,7 +160,7 @@ function SessionBox({
             disabled={signingOut}
             aria-busy={signingOut}
             onClick={() => void signOut()}
-            aria-label="Sign out"
+            aria-label={`Sign out ${actor.email}`}
             title="Sign out"
           >
             <LogOut aria-hidden="true" className="size-4" />

@@ -10,6 +10,13 @@ const idInputSchema = z.object({
   id: z.string().min(1).max(128),
 })
 
+export const getSetupStatus = createServerFn({ method: 'GET' })
+  .middleware([requireAdmin])
+  .handler(async ({ context }) => {
+    const { fetchSetupStatus } = await import('./reviewer.server')
+    return fetchSetupStatus(context.actor)
+  })
+
 export const getOverview = createServerFn({ method: 'GET' })
   .middleware([requireUser])
   .handler(async ({ context }) => {

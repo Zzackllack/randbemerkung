@@ -5,9 +5,18 @@ import {
   getRepositoryModels,
   getRun,
   getSettings,
+  getSetupStatus,
   listInstallations,
   listRuns,
 } from '@/server/functions'
+
+export const setupQueryOptions = () =>
+  queryOptions({
+    queryKey: ['setup'],
+    queryFn: () => getSetupStatus(),
+    staleTime: 5_000,
+    retry: false,
+  })
 
 export const overviewQueryOptions = () =>
   queryOptions({

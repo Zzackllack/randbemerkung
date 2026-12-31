@@ -62,7 +62,7 @@ Reviewer DB (`DATABASE_PATH`):
 | Table             | Purpose                                                                                                                                                             |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `installations`   | GitHub App installation ID, account login/type, lifecycle state (`active`, `suspended`, `deleted`) and `allowed` flag (default false)                               |
-| `repositories`    | GitHub repository ID, installation, last observed name and visibility, optional requested model (`NULL` inherits the default)                                         |
+| `repositories`    | GitHub repository ID, installation, last observed name and visibility, optional requested model (`NULL` inherits the default)                                       |
 | `review_runs`     | One row per review attempt: repo/PR metadata, trigger, head/base SHA, status, requested and effective models, verdict, summary, check/review IDs, error, timestamps |
 | `review_findings` | Findings per run: path, line/startLine, side, severity, body, and whether they were anchored inline                                                                 |
 | `settings`        | JSON-encoded `ReviewSettings` under key `review_settings`                                                                                                           |
@@ -100,6 +100,22 @@ queued ──▶ running ──▶ completed
   failed. A force-push back to an older SHA gets a fresh review because there
   was an intervening head.
 - `ReviewService.createRetry` creates a new run with `trigger = manual`.
+
+## Setup diagnostics
+
+The admin-only `/setup` route uses its own server function so a failed
+Overview request cannot prevent setup. The web service calls the configured
+reviewer at `GET /api/setup` with its dashboard bearer token. It accepts no
+browser-supplied target or credential. The probe times out after four seconds,
+rejects redirects and validates at most 4 KiB of response data. Connection
+failures become fixed diagnostic messages.
+
+Production status includes active and approved installation counts and the
+type and time of the last accepted signed ping, installation or pull request
+delivery in this reviewer process. Restarting clears the delivery observation.
+A delivery can still be ineligible for review. Demo status returns zero counts
+and no delivery. Checking setup never contacts GitHub, starts an agent or
+tests model credentials. Verify those separately on a test PR.
 
 ## Ingestion flow
 

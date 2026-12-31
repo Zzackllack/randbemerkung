@@ -29,7 +29,36 @@ export const Route = createFileRoute('/_authenticated/')({
   loader: ({ context }) =>
     context.queryClient.ensureQueryData(overviewQueryOptions()),
   component: OverviewPage,
+  errorComponent: OverviewUnavailable,
 })
+
+function OverviewUnavailable() {
+  const actor = useActor()
+  return (
+    <section className="card p-6">
+      <h1 className="section-title">Reviewer unavailable</h1>
+      <p className="mt-2 text-sm text-muted">
+        {actor.role === 'admin'
+          ? 'Open Setup to check the private connection and dashboard token.'
+          : 'Ask an administrator to check the reviewer connection.'}
+      </p>
+      <div className="mt-4 flex gap-2">
+        {actor.role === 'admin' ? (
+          <Link to="/setup" className="btn btn-primary">
+            Open setup
+          </Link>
+        ) : null}
+        <button
+          className="btn"
+          type="button"
+          onClick={() => window.location.reload()}
+        >
+          Reload
+        </button>
+      </div>
+    </section>
+  )
+}
 
 function OverviewPage() {
   const actor = useActor()
@@ -73,8 +102,7 @@ function OverviewPage() {
           <p className="eyebrow">Operator desk</p>
           <h1 className="page-title mt-1">Overview</h1>
           <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted">
-            Every pull request gets a real review from an agent with its own
-            workspace, then an inline verdict and a check that can block merge.
+            Track reviews and checks across allowed installations.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -118,12 +146,13 @@ function OverviewPage() {
               <p className="mt-2 text-sm leading-relaxed text-muted">
                 Demo mode uses a stub GitHub gateway and a local agent runner.
                 Simulating a PR queues a run, anchors findings against a sample
-                diff, records the review result and posts a demo check. Switch{' '}
-                <code className="rounded bg-paper px-1.5 py-0.5">
-                  REVIEWER_MODE=production
-                </code>{' '}
-                to connect the real GitHub App.
+                diff, records the review result and posts a demo check.
               </p>
+              {isAdmin ? (
+                <Link to="/setup" className="btn btn-sm mt-4">
+                  Set up the GitHub App
+                </Link>
+              ) : null}
             </div>
             <div className="flex shrink-0 items-center gap-2 rounded-lg bg-paper px-3 py-2 text-xs font-medium text-muted">
               <Sparkles aria-hidden="true" className="size-4 text-accent" />
@@ -147,9 +176,9 @@ function OverviewPage() {
           icon={<Check aria-hidden="true" className="size-4" />}
         />
         <StatCard
-          label="Failed closed"
+          label="Failed"
           value={counts.failed}
-          detail="No approval posted"
+          detail="Check the run for publication details"
           icon={<CircleAlert aria-hidden="true" className="size-4" />}
         />
         <StatCard

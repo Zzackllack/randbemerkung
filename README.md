@@ -169,11 +169,18 @@ Key behaviours:
 
 ## Production setup
 
-1. **Create the GitHub App** with its own identity and avatar. Subscribe to
-   `pull_request`, `installation` and `ping` events. Least-privilege
-   permissions: Pull requests: read & write, Contents: read, Issues: write,
-   Checks: read & write, Metadata: read. Webhook URL points at your public
-   ingress (`/webhooks/github` on the reviewer backend).
+After signing in as an admin, open **Setup** (`/setup`). The guide works
+even when the reviewer is offline. **Check again** tests the private API
+connection and refreshes the installation counts and last accepted webhook.
+Enter secrets in your deployment environment. The dashboard never asks for
+their values.
+
+1. **[Register a GitHub App](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/registering-a-github-app)**
+   with its own identity and avatar. Grant read and write access to Pull
+   requests and Checks, and read access to Contents and Metadata. Subscribe
+   to Pull request events. Set the webhook URL to the public HTTPS ingress
+   for `/webhooks/github` on the reviewer. The receiver also handles
+   `installation` and `ping` deliveries.
 2. **Generate a private key** and put the unencrypted RSA PEM in
    `GITHUB_APP_PRIVATE_KEY` (literal `\n` newlines are converted on load). Set
    `GITHUB_APP_ID`, `GITHUB_WEBHOOK_SECRET` and a strong `DASHBOARD_API_TOKEN`;
@@ -185,7 +192,8 @@ Key behaviours:
    workspace isolated from personal credentials. Configure the runner's
    `RUNNER_MODEL_PROVIDER`, `RUNNER_MODEL_BASE_URL` and `RUNNER_MODEL_API_KEY`
    there. The dashboard catalog settings alone cannot enable inference.
-4. **Deploy the backend** with `compose.yaml` (Coolify or Compose). Only
+4. **Deploy the backend** with `compose.yaml` (Coolify or Compose). Use a
+   separate production database so demo approvals and runs stay isolated. Only
    `/webhooks/github` should be reachable from GitHub through your tunnel/relay;
    keep `/api/*` on NetBird/loopback. Set `REVIEWER_BIND_ADDRESS` to the
    NetBird IP if exposed that way.

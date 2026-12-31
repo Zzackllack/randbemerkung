@@ -12,6 +12,7 @@ import { formatDateTime } from '@/lib/format'
 import {
   installationsQueryOptions,
   repositoryModelsQueryOptions,
+  setupQueryOptions,
 } from '@/lib/queries'
 import { setInstallationAllowed } from '@/server/functions'
 
@@ -40,6 +41,9 @@ function InstallationsPage() {
           queryKey: repositoryModelsQueryOptions().queryKey,
         }),
         queryClient.invalidateQueries({ queryKey: ['overview'] }),
+        queryClient.invalidateQueries({
+          queryKey: setupQueryOptions().queryKey,
+        }),
       ])
     },
   })

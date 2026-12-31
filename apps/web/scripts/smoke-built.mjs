@@ -105,6 +105,14 @@ const reviewer = createHttpServer((request, response) => {
       response.end(JSON.stringify(body))
     }
     const url = request.url ?? '/'
+    if (url === '/api/setup') {
+      return send({
+        mode: 'production',
+        installations: { active: 2, allowed: 0 },
+        lastWebhook: { event: 'installation', receivedAt: now },
+        debug: 'private-backend-value',
+      })
+    }
     if (url === '/api/overview') {
       return send({
         counts: { total: 1, queued: 1, running: 0, completed: 0, failed: 0 },
@@ -279,6 +287,7 @@ function uploadedServerFnIds() {
   }
   return {
     getOverview: idFor('getOverview'),
+    getSetupStatus: idFor('getSetupStatus'),
     getRepositoryModels: idFor('getRepositoryModels'),
     saveRepositoryModel: idFor('saveRepositoryModel'),
     retryRun: idFor('retryRun'),
@@ -434,6 +443,20 @@ try {
   assert.match(unauthFn.headers.get('cache-control') ?? '', /no-store/)
 
   const headers = { cookie, 'sec-fetch-site': 'same-origin' }
+  const setupPage = await fetch(`${base}/setup`, { headers })
+  const setupHtml = await setupPage.text()
+  assert.equal(setupPage.status, 200)
+  assert.match(setupHtml, /Reviewer setup/)
+  assert.match(setupHtml, /Last signed delivery/)
+  for (const value of [reviewerToken, reviewerUrl, 'private-backend-value']) {
+    assert.ok(!setupHtml.includes(value))
+  }
+  const setupRequest = reviewerRequests.findLast(
+    (request) => request.url === '/api/setup',
+  )
+  assert.equal(setupRequest?.headers.authorization, `Bearer ${reviewerToken}`)
+  assert.equal(setupRequest?.headers['x-randbemerkung-actor-role'], 'admin')
+
   const readFn = await fetch(`${base}/_serverFn/${ids.getOverview}`, {
     headers,
   })
@@ -538,6 +561,21 @@ try {
     { headers: { cookie, 'sec-fetch-site': 'same-origin' } },
   )
   assert.equal(readAfterRestart.status, 200)
+  const setupRequests = () =>
+    reviewerRequests.filter((request) => request.url === '/api/setup').length
+  const beforeDeniedSetup = setupRequests()
+  const deniedSetup = await fetch(
+    `${secondBase}/_serverFn/${ids.getSetupStatus}`,
+    { headers },
+  )
+  assert.equal(deniedSetup.status, 403)
+  const viewerSetup = await fetch(`${secondBase}/setup`, {
+    headers,
+    redirect: 'manual',
+  })
+  assert.equal(viewerSetup.status, 307)
+  assert.equal(setupRequests(), beforeDeniedSetup)
+  console.log('PASS admin setup SSR, response redaction and viewer isolation')
   const deniedMutation = await postServerFn(secondBase, ids.retryRun, {
     id: 'run-1',
   })
@@ -562,8 +600,18 @@ try {
   // 7. Logout invalidates the session.
   const thirdPort = await freePort()
   const thirdBase = `http://127.0.0.1:${thirdPort}`
-  const third = startServer(serverEnv(thirdPort))
+  const offlineUrl = 'http://127.0.0.1:1'
+  const third = startServer(
+    serverEnv(thirdPort, { REVIEWER_API_URL: offlineUrl }),
+  )
   await waitForServer(third.child, third.logs, thirdPort)
+  const offlineSetup = await fetch(`${thirdBase}/setup`, { headers })
+  const offlineHtml = await offlineSetup.text()
+  assert.equal(offlineSetup.status, 200)
+  assert.match(offlineHtml, /could not reach the reviewer/)
+  assert.ok(!offlineHtml.includes(offlineUrl))
+  assert.ok(!offlineHtml.includes(reviewerToken))
+  console.log('PASS setup remains available when the reviewer is offline')
   const logout = await fetch(`${thirdBase}/api/auth/sign-out`, {
     method: 'POST',
     headers: {

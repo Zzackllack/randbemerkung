@@ -68,7 +68,7 @@ The issue should only be closed once the live-verification items (especially **G
 
 - [x] **E1** Web UI. — TanStack Start dashboard (overview, reviews, run detail, installations, settings).
 - [x] **E2** Fast switching of the default review model. — Settings page updates the default model.
-- [ ] **E3** Clear first-run: connect backend, where credentials come from. — runtime status and docs exist, but there is no guided first-run wizard for GitHub App credentials.
+- [x] **E3** Clear first-run: connect backend, where credentials come from. — Admin [Setup guide](docs/architecture.md#setup-diagnostics) covers the private connection, GitHub App credentials, runner, installation approval and first PR. Built HTTP tests and local Chrome checks cover offline recovery, token mismatch, a locally signed installation fixture and viewer denial. Real delivery and publication remain under G1.
 - [x] **E4** Configuration via env vars, matching upstream docs; no invented bind mounts. — `.env.example`, validated env config, separate `/data` SQLite volumes for reviewer (`DATABASE_PATH`) and web auth (`AUTH_DATABASE_PATH`, `web-auth` volume, `/data/auth.db` in containers, `./data/auth.db` relative to `apps/web` i.e. `apps/web/data/auth.db` locally).
 - [x] **E5** One compose file for the backend stack; multiple services/images are fine. — `compose.yaml` (reviewer + SQLite volume).
 - [ ] **E6** Frontend is its own compose stack and Coolify resource on another host, using the published upstream image. — separate `compose.web.yaml` and `WEB_IMAGE` override exist; no published image or Coolify resource yet.

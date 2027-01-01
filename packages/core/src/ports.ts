@@ -8,6 +8,7 @@ import type {
 } from './api'
 import type { PullRequestEvent, PullRequestPolicyInput } from './events'
 import type { ProtectedMatch } from './protected-paths'
+import type { RequirementContext, RequirementItem } from './requirements'
 import type {
   CheckConclusion,
   DiffSide,
@@ -55,6 +56,7 @@ export interface ReviewRun {
   checkRunId: number | null
   checkConclusion: CheckConclusion | null
   protectedMatches: ProtectedMatch[]
+  requirements: RequirementItem[]
   reviewId: number | null
   reviewUrl: string | null
   error: string | null
@@ -103,6 +105,7 @@ export interface RunPatch {
   checkRunId?: number | null
   checkConclusion?: CheckConclusion | null
   protectedMatches?: ProtectedMatch[]
+  requirements?: RequirementItem[]
   reviewId?: number | null
   reviewUrl?: string | null
   error?: string | null
@@ -296,6 +299,9 @@ export interface GitHubGateway {
     repoFullName: string,
     pullRequestNumber: number,
   ): Promise<GitHubPullRequestFile[]>
+  getPullRequestRequirementsContext?(
+    target: ReviewHead,
+  ): Promise<RequirementContext>
   submitReview(input: SubmitReviewInput): Promise<SubmittedReview>
   writeCheckRun(input: CheckRunInput): Promise<{ id: number }>
 }

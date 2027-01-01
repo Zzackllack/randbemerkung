@@ -6,6 +6,7 @@ import {
   type AuditContext,
   type AuditQuery,
   type CreateReviewRunInput,
+  emptyRequirementContext,
   evaluatePullRequestPolicy,
   type GitHubGateway,
   type IngestionOutcome,
@@ -15,6 +16,7 @@ import {
   type PullRequestEvent,
   REVIEW_SETTINGS_DEFAULTS,
   type RepositoryModel,
+  type RequirementContext,
   type ReviewDecision,
   ReviewFailure,
   type ReviewRun,
@@ -288,6 +290,7 @@ export class ReviewService {
       error: null,
       checkConclusion: null,
       protectedMatches: [],
+      requirements: [],
     })
 
     const check = new ReviewCheck(
@@ -320,6 +323,10 @@ export class ReviewService {
           return await this.finishDocumentationSkip(run, check)
         }
       }
+      const requirementContext = await this.loadRequirementContext(
+        run,
+        access.signal,
+      )
       const instructions = buildReviewInstructions({
         repository: run.repoFullName,
         pullRequestNumber: run.prNumber,
@@ -327,6 +334,7 @@ export class ReviewService {
         author: run.prAuthor,
         baseSha: run.baseSha,
         headSha: run.headSha,
+        requirements: requirementContext,
       })
 
       let effectiveModel: string | null = null
@@ -374,7 +382,7 @@ export class ReviewService {
         await this.store.updateReviewRun(runId, { effectiveModel })
 
       stage = 'publishing the GitHub review'
-      const published = await publication.publish(result)
+      const published = await publication.publish(result, requirementContext)
       const { verdict, conclusion, summary } = published
       access.signal.throwIfAborted()
       stage = 'completing the GitHub check'
@@ -405,6 +413,7 @@ export class ReviewService {
         checkConclusion: conclusion,
         protectedMatches: published.protectedMatches.length,
         findings: result.findings.length,
+        requirements: result.requirements?.length ?? 0,
         unanchoredFindings: published.unanchored,
         threadChanges: published.changes,
         suppressedComments: published.suppressed,
@@ -444,6 +453,35 @@ export class ReviewService {
       })
     } finally {
       access.finish()
+    }
+  }
+
+  // Requirement context enriches the prompt and review body; an unavailable
+  // description or issue must never abort the code review itself.
+  private async loadRequirementContext(
+    run: ReviewRun,
+    signal: AbortSignal,
+  ): Promise<RequirementContext> {
+    signal.throwIfAborted()
+    if (!this.github.getPullRequestRequirementsContext)
+      return emptyRequirementContext()
+    try {
+      const context = await this.github.getPullRequestRequirementsContext(run)
+      signal.throwIfAborted()
+      return context
+    } catch {
+      if (signal.aborted) signal.throwIfAborted()
+      this.logger.warn('requirement_context_unavailable', {
+        runId: run.id,
+        repo: run.repoFullName,
+        pr: run.prNumber,
+      })
+      return {
+        sources: [],
+        unavailable: [
+          { label: 'PR description and linked issues', reason: 'fetch failed' },
+        ],
+      }
     }
   }
 

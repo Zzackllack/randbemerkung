@@ -12,6 +12,7 @@ import type {
 import { publishCheck } from './checks'
 import { AppCredentials, type AppIdentity } from './credentials'
 import { splitRepository } from './repository'
+import { getRequirementsContext } from './requirements'
 import { applyThreadChange, getReviewState, getReviewThreads } from './threads'
 
 const MAX_FILE_PAGES = 30
@@ -146,6 +147,14 @@ export class GitHubAppGateway implements GitHubGateway {
       await this.credentials.client(input.installationId, input.repoFullName),
       splitRepository(input.repoFullName),
       input,
+    )
+  }
+
+  async getPullRequestRequirementsContext(target: ReviewHead) {
+    return getRequirementsContext(
+      await this.credentials.client(target.installationId, target.repoFullName),
+      splitRepository(target.repoFullName),
+      target.prNumber,
     )
   }
 }

@@ -114,6 +114,21 @@ export class DemoGitHubGateway implements GitHubGateway {
     return DEMO_FILES.map((file) => ({ ...file }))
   }
 
+  async getPullRequestRequirementsContext() {
+    return {
+      sources: [
+        {
+          kind: 'pr_body' as const,
+          label: 'PR description',
+          title: 'Pull request description',
+          text: 'Reject malformed session tokens. Return 400 for invalid request bodies. Document SESSION_SECRET.',
+          truncated: false,
+        },
+      ],
+      unavailable: [],
+    }
+  }
+
   async submitReview(input: SubmitReviewInput): Promise<SubmittedReview> {
     this.reviewCounter += 1
     return {
@@ -141,6 +156,27 @@ export class DemoAgentRunner implements AgentRunner {
   }
 }
 
+function demoRequirements(status: 'verified' | 'partial') {
+  return [
+    {
+      requirement: 'Reject malformed session tokens',
+      source: 'PR description',
+      status: 'verified' as const,
+      evidence:
+        '`src/session.ts` rejects empty decoded payloads before `loadUser` runs.',
+    },
+    {
+      requirement: 'Document SESSION_SECRET rotation behavior',
+      source: 'PR description',
+      status,
+      evidence:
+        status === 'verified'
+          ? '`README.md` documents the new `SESSION_SECRET` environment variable.'
+          : '`README.md` lists `SESSION_SECRET` but does not explain that rotating it signs out active sessions.',
+    },
+  ]
+}
+
 function demoReviewResult(input: AgentRunInput): ReviewResult {
   const title = input.pullRequest.title.toLowerCase()
   const variant =
@@ -165,6 +201,7 @@ function demoReviewResult(input: AgentRunInput): ReviewResult {
           body: 'Mention that rotating `SESSION_SECRET` signs out active sessions. That makes the operational impact obvious to whoever runs this next.',
         },
       ],
+      requirements: demoRequirements('partial'),
     }
   }
 
@@ -183,6 +220,7 @@ function demoReviewResult(input: AgentRunInput): ReviewResult {
           body: 'Returning a plain-text 400 works for browsers, but the dashboard client expects JSON. Confirm which callers consume this response and align the shape.',
         },
       ],
+      requirements: demoRequirements('verified'),
     }
   }
 
@@ -217,6 +255,7 @@ function demoReviewResult(input: AgentRunInput): ReviewResult {
         body: 'List the accepted values for `AUDIT_LOG` so operators do not have to read the source to enable it.',
       },
     ],
+    requirements: demoRequirements('partial'),
   }
 }
 

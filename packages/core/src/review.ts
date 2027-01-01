@@ -4,6 +4,7 @@ import {
   DEFAULT_PROTECTED_PATHS,
   protectedPathsSchema,
 } from './protected-paths'
+import { MAX_REQUIREMENTS, requirementItemSchema } from './requirements'
 
 export const reviewVerdictSchema = z.enum([
   'approve',
@@ -46,6 +47,8 @@ export const reviewResultSchema = z.strictObject({
   verdict: reviewVerdictSchema,
   summary: z.string().trim().min(1).max(20_000),
   findings: z.array(reviewFindingSchema).max(50),
+  // Optional so older agents/runners that omit it still parse unchanged.
+  requirements: z.array(requirementItemSchema).max(MAX_REQUIREMENTS).optional(),
 })
 export type ReviewResult = z.infer<typeof reviewResultSchema>
 

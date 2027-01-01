@@ -134,3 +134,28 @@ it('persists protected match evidence and action_required conclusions', async (t
     .run(run.id)
   assert.deepEqual((await store.getReviewRun(run.id))?.protectedMatches, [])
 })
+
+it('persists requirement verification items and reads legacy NULL as empty', async (t) => {
+  const opened = openDatabase(':memory:')
+  t.after(() => opened.close())
+  const store = createReviewStore(opened.db)
+  assert.deepEqual((await store.createReviewRun(run)).requirements, [])
+  const requirements = [
+    {
+      requirement: 'Reject expired sessions',
+      source: 'PR description',
+      status: 'verified' as const,
+      evidence: 'src/session.ts:12 checks exp; covered by session.test.ts',
+    },
+  ]
+  const updated = await store.updateReviewRun(run.id, { requirements })
+  assert.deepEqual(updated?.requirements, requirements)
+  assert.deepEqual(
+    (await store.getReviewRunDetail(run.id))?.requirements,
+    requirements,
+  )
+  opened.sqlite
+    .prepare('UPDATE review_runs SET requirements = NULL WHERE id = ?')
+    .run(run.id)
+  assert.deepEqual((await store.getReviewRun(run.id))?.requirements, [])
+})

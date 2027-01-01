@@ -3,6 +3,7 @@ import {
   anchorFindings,
   buildUnanchoredSection,
   decideReview,
+  emptyRequirementContext,
   evaluatePullRequestPolicy,
   findProtectedMatches,
   formatFindingBody,
@@ -10,6 +11,9 @@ import {
   isDocumentationOnly,
   type NewStoredFinding,
   type PullRequestState,
+  REQUIREMENT_STATUS_LABELS,
+  type RequirementContext,
+  type RequirementItem,
   type ReviewDecision,
   ReviewFailure,
   type ReviewFinding,
@@ -82,7 +86,10 @@ export class ReviewPublication {
     )
   }
 
-  async publish(result: ReviewResult) {
+  async publish(
+    result: ReviewResult,
+    requirementContext: RequirementContext = emptyRequirementContext(),
+  ) {
     const { run, github, store } = this
     const files = await this.listFiles()
     const entries = anchorFindings(files, result.findings)
@@ -130,6 +137,8 @@ export class ReviewPublication {
       unanchored,
       plan.overflow,
       anchored.length - visible.length,
+      requirementContext,
+      result.requirements ?? [],
     )
     const review = await github.submitReview({
       installationId: run.installationId,
@@ -144,6 +153,7 @@ export class ReviewPublication {
       reviewId: review.id,
       reviewUrl: review.htmlUrl,
       protectedMatches,
+      requirements: result.requirements ?? [],
     })
     if (!saved) throw new Error('Could not persist the submitted review')
     let changes = 0
@@ -155,11 +165,52 @@ export class ReviewPublication {
       body,
       ...decision,
       protectedMatches: saved.protectedMatches,
+      requirements: saved.requirements,
       unanchored: unanchored.length,
       changes,
       suppressed: plan.suppressed,
     }
   }
+}
+
+function singleLine(value: string, max: number): string {
+  const flat = value.replace(/\s+/g, ' ').trim()
+  return flat.length <= max ? flat : `${flat.slice(0, max)}…`
+}
+
+function buildRequirementsSection(
+  context: RequirementContext,
+  items: readonly RequirementItem[],
+): string {
+  if (
+    items.length === 0 &&
+    context.sources.length === 0 &&
+    context.unavailable.length === 0
+  )
+    return ''
+  const lines = ['\n\n### Requirements verification']
+  const sources = [
+    ...context.sources.map((source) => source.label),
+    ...context.unavailable.map(
+      (item) => `${item.label} (unavailable: ${item.reason})`,
+    ),
+  ]
+  if (sources.length) lines.push(`_Sources: ${sources.join(', ')}._`)
+  const shown = items.slice(0, 25)
+  for (const item of shown) {
+    lines.push(
+      `- **${REQUIREMENT_STATUS_LABELS[item.status]}** (\`${item.source.replace(/[`]/g, '')}\`): ${singleLine(item.requirement, 300)} — ${singleLine(item.evidence, 500)}`,
+    )
+  }
+  if (items.length > shown.length) {
+    lines.push(`\n${items.length - shown.length} more items on the dashboard.`)
+  }
+  if (items.length) {
+    lines.push(
+      '\nStatus labels are informational; blocking decisions come from findings, thresholds and protected paths.',
+    )
+  }
+  return lines.join('\n')
 }
 
 function toStoredFindings(
@@ -182,6 +233,8 @@ function composeReviewBody(
   unanchored: UnanchoredFinding[],
   overflow: ReviewFinding[],
   hidden: number,
+  requirementContext: RequirementContext,
+  requirements: readonly RequirementItem[],
 ): string {
   const heading =
     decision.event === 'APPROVE'
@@ -190,6 +243,7 @@ function composeReviewBody(
         ? 'Request changes'
         : 'Comment'
   let body = `**${heading}**\n\n${decision.summary}`
+  body += buildRequirementsSection(requirementContext, requirements)
   if (hidden)
     body += `\n\nFindings below the inline threshold: ${hidden}. See the dashboard for details.`
   body += buildUnanchoredSection(unanchored)

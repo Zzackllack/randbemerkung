@@ -20,6 +20,34 @@ it('reads only the last assistant step, including split text parts', () => {
   assert.deepEqual(parseOpenCodeOutput(output), result)
 })
 
+it('round-trips requirement assessments and rejects invalid requirement entries', () => {
+  const withRequirements = {
+    ...approval,
+    requirements: [
+      {
+        requirement: 'Reject expired tokens',
+        source: 'issue #12',
+        status: 'missing',
+        evidence: 'src/session.ts lacks exp check',
+      },
+    ],
+  }
+  assert.deepEqual(
+    parseOpenCodeOutput(transcript(withRequirements)),
+    withRequirements,
+  )
+  assert.throws(() =>
+    parseOpenCodeOutput(
+      transcript({
+        ...withRequirements,
+        requirements: [
+          { ...withRequirements.requirements[0], status: 'maybe' },
+        ],
+      }),
+    ),
+  )
+})
+
 it('rejects ambiguous, incomplete, failed and malformed reviews', () => {
   const valid = transcript(approval)
   const after = (line: string) => [valid, line].join('\n')

@@ -5,6 +5,7 @@ import {
   protectedMatchSchema,
   protectedPathsSchema,
 } from './protected-paths'
+import { requirementItemSchema } from './requirements'
 import {
   checkConclusionSchema,
   FINDING_POLICY_DEFAULTS,
@@ -44,6 +45,7 @@ export const reviewRunSummarySchema = z.object({
   checkRunId: z.number().int().nullable(),
   checkConclusion: checkConclusionSchema.nullable(),
   protectedMatches: z.array(protectedMatchSchema).default([]),
+  requirements: z.array(requirementItemSchema).default([]),
   reviewId: z.number().int().nullable(),
   reviewUrl: z.string().nullable(),
   error: z.string().nullable(),

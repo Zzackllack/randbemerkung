@@ -141,6 +141,14 @@ export class AppCredentials {
     return client
   }
 
+  /** Single-repository contents:read API client that revokes its token after use. */
+  async withCheckoutClient<T>(
+    target: CheckoutTarget,
+    run: (client: Octokit) => Promise<T>,
+  ): Promise<T> {
+    return this.withCheckoutToken(target, (token) => run(this.octokit(token)))
+  }
+
   async withCheckoutToken<T>(
     target: CheckoutTarget,
     run: (token: string) => Promise<T>,

@@ -57,6 +57,13 @@
       "when": 1798828459215,
       "tag": "0007_yielding_union_jack",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1798829011192,
+      "tag": "0008_long_starbolt",
+      "breakpoints": true
     }
   ]
 }

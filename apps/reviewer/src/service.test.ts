@@ -99,6 +99,7 @@ class FakeGitHubGateway implements GitHubGateway {
   }
 
   getPullRequestRequirementsContext?: GitHubGateway['getPullRequestRequirementsContext']
+  getReviewStandards?: GitHubGateway['getReviewStandards']
 
   async submitReview(input: SubmitReviewInput) {
     this.reviews.push(input)
@@ -1502,5 +1503,74 @@ describe('requirements verification', () => {
     assert.deepEqual(degraded?.requirements, [])
     assert.deepEqual(logs, ['requirement_context_unavailable'])
     assert.doesNotMatch(github.reviews.at(-1)?.body ?? '', /ghp_secret/)
+  })
+})
+
+describe('project review standards', () => {
+  it('pins baseSha provenance into prompt and stores rule metadata without rule bodies', async (t) => {
+    const { service, github, runner } = createTestContext(t, () => ({
+      verdict: 'approve',
+      summary: 'Follows standards.',
+      findings: [],
+    }))
+    await allowInstallation(service)
+    let seenTarget: { baseSha: string; repositoryId: number } | undefined
+    github.getReviewStandards = async (target) => {
+      seenTarget = target
+      return {
+        baseSha: target.baseSha,
+        rules: [
+          {
+            path: 'packages/api/.randbemerkung/rules.md',
+            blobSha: 'b'.repeat(40),
+            scope: 'packages/api',
+            matchedFiles: 1,
+            truncated: false,
+            text: 'Validate all request bodies with schemas.',
+          },
+        ],
+        notes: [],
+      }
+    }
+    const run = await push(service, 'standards-head')
+    assert.ok(run)
+    assert.equal(seenTarget?.baseSha, run.baseSha)
+    assert.notEqual(seenTarget?.baseSha, run.headSha)
+    const prompt = runner.inputs[0]?.instructions ?? ''
+    assert.match(prompt, /BEGIN PROJECT STANDARDS \(JSON\)/)
+    assert.match(prompt, /Validate all request bodies with schemas\./)
+    assert.match(prompt, new RegExp('b'.repeat(40)))
+
+    assert.equal(run.standards.baseSha, run.baseSha)
+    assert.equal(run.standards.rules[0]?.blobSha, 'b'.repeat(40))
+    assert.equal(run.standards.rules[0]?.scope, 'packages/api')
+    assert.ok(run.standards.rules[0] && !('text' in run.standards.rules[0]))
+    assert.match(github.reviews[0]?.body ?? '', /### Project review standards/)
+    assert.match(
+      github.reviews[0]?.body ?? '',
+      /packages\/api\/\.randbemerkung\/rules\.md/,
+    )
+    assert.match(github.reviews[0]?.body ?? '', new RegExp(run.baseSha))
+    assert.deepEqual((await service.getRun(run.id))?.standards, run.standards)
+  })
+
+  it('degrades cleanly and logs a warning when standards loading throws', async (t) => {
+    const warns: string[] = []
+    const { service, github } = createTestContext(
+      t,
+      () => ({ verdict: 'approve', summary: 'OK', findings: [] }),
+      {},
+      { info: () => {}, warn: (event) => warns.push(event), error: () => {} },
+    )
+    await allowInstallation(service)
+    github.getReviewStandards = async () => {
+      throw new Error('private token abc123')
+    }
+    const run = await push(service, 'standards-fail')
+    assert.equal(run?.status, 'completed')
+    assert.deepEqual(run?.standards.rules, [])
+    assert.match(run?.standards.notes[0] ?? '', /could not be loaded/)
+    assert.deepEqual(warns, ['review_standards_unavailable'])
+    assert.doesNotMatch(github.reviews[0]?.body ?? '', /abc123/)
   })
 })

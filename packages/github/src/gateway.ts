@@ -5,6 +5,7 @@ import type {
   GitHubGateway,
   GitHubPullRequestFile,
   ReviewHead,
+  ReviewStandardsContext,
   SubmitReviewInput,
   SubmittedReview,
   ThreadChange,
@@ -13,6 +14,7 @@ import { publishCheck } from './checks'
 import { AppCredentials, type AppIdentity } from './credentials'
 import { splitRepository } from './repository'
 import { getRequirementsContext } from './requirements'
+import { loadBaseReviewStandards } from './standards'
 import { applyThreadChange, getReviewState, getReviewThreads } from './threads'
 
 const MAX_FILE_PAGES = 30
@@ -155,6 +157,22 @@ export class GitHubAppGateway implements GitHubGateway {
       await this.credentials.client(target.installationId, target.repoFullName),
       splitRepository(target.repoFullName),
       target.prNumber,
+    )
+  }
+
+  async getReviewStandards(
+    target: ReviewHead & { baseSha: string; repositoryId: number },
+    files: readonly GitHubPullRequestFile[],
+  ): Promise<ReviewStandardsContext> {
+    const repository = splitRepository(target.repoFullName)
+    return this.credentials.withCheckoutClient(
+      {
+        installationId: target.installationId,
+        repoFullName: target.repoFullName,
+        repositoryId: target.repositoryId,
+      },
+      (client) =>
+        loadBaseReviewStandards(client, repository, target.baseSha, files),
     )
   }
 }

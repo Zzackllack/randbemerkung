@@ -159,3 +159,34 @@ it('persists requirement verification items and reads legacy NULL as empty', asy
     .run(run.id)
   assert.deepEqual((await store.getReviewRun(run.id))?.requirements, [])
 })
+
+it('persists applied review standards metadata and defaults legacy NULL', async (t) => {
+  const opened = openDatabase(':memory:')
+  t.after(() => opened.close())
+  const store = createReviewStore(opened.db)
+  const created = await store.createReviewRun(run)
+  assert.deepEqual(created.standards, {
+    baseSha: null,
+    rules: [],
+    notes: [],
+  })
+  const standards = {
+    baseSha: 'b'.repeat(40),
+    rules: [
+      {
+        path: '.randbemerkung/rules.md',
+        blobSha: 'c'.repeat(40),
+        scope: '',
+        matchedFiles: 2,
+        truncated: false,
+      },
+    ],
+    notes: [],
+  }
+  const updated = await store.updateReviewRun(run.id, { standards })
+  assert.deepEqual(updated?.standards, standards)
+  opened.sqlite
+    .prepare('UPDATE review_runs SET review_standards = NULL WHERE id = ?')
+    .run(run.id)
+  assert.deepEqual((await store.getReviewRun(run.id))?.standards.rules, [])
+})

@@ -10,6 +10,7 @@ import type {
   ReviewVerdict,
   RunStatus,
   RunTrigger,
+  StoredReviewStandards,
 } from '@randbemerkung/core'
 import { index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core'
 
@@ -66,6 +67,9 @@ export const reviewRuns = sqliteTable(
     requirements: text('requirements', { mode: 'json' }).$type<
       RequirementItem[]
     >(),
+    standards: text('review_standards', {
+      mode: 'json',
+    }).$type<StoredReviewStandards>(),
     reviewId: integer('review_id'),
     reviewUrl: text('review_url'),
     error: text('error'),

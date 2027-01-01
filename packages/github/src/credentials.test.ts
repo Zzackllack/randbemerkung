@@ -163,3 +163,29 @@ it('revokes an overprivileged publication grant and never caches it', async () =
     })
   }
 })
+
+it('issues a contents:read client for checkout and revokes after the callback', async () => {
+  const { credentials, calls } = fixture()
+  const result = await credentials.withCheckoutClient(
+    target,
+    async (client) => {
+      await client.rest.git.getBlob({
+        owner: 'acme',
+        repo: 'widgets',
+        file_sha: 'abc',
+      })
+      return 'done'
+    },
+  )
+  assert.equal(result, 'done')
+  const tokenCall = calls.find((call) => call.path.endsWith('/access_tokens'))
+  assert.deepEqual(tokenCall?.body, {
+    repository_ids: [100],
+    permissions: { contents: 'read' },
+  })
+  assert.ok(
+    calls.some(
+      (call) => call.path === '/installation/token' && call.method === 'DELETE',
+    ),
+  )
+})

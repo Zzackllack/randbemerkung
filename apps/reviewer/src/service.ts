@@ -7,6 +7,8 @@ import {
   type AuditQuery,
   type CreateReviewRunInput,
   emptyRequirementContext,
+  emptyStandardsContext,
+  emptyStoredStandards,
   evaluatePullRequestPolicy,
   type GitHubGateway,
   type IngestionOutcome,
@@ -22,6 +24,7 @@ import {
   type ReviewRun,
   type ReviewRunDetail,
   type ReviewSettings,
+  type ReviewStandardsContext,
   type ReviewStore,
   type RunCounts,
   type RunPatch,
@@ -29,6 +32,7 @@ import {
   reviewSettingsSchema,
   type SetRepositoryModelInput,
   type SetupStatus,
+  toStoredStandards,
   updateSettingsInputSchema,
 } from '@randbemerkung/core'
 import type { InstallationWebhookEvent } from '@randbemerkung/github'
@@ -291,6 +295,7 @@ export class ReviewService {
       checkConclusion: null,
       protectedMatches: [],
       requirements: [],
+      standards: emptyStoredStandards(),
     })
 
     const check = new ReviewCheck(
@@ -327,6 +332,11 @@ export class ReviewService {
         run,
         access.signal,
       )
+      const standardsContext = await this.loadStandardsContext(
+        run,
+        current.repositoryId,
+        access.signal,
+      )
       const instructions = buildReviewInstructions({
         repository: run.repoFullName,
         pullRequestNumber: run.prNumber,
@@ -335,6 +345,7 @@ export class ReviewService {
         baseSha: run.baseSha,
         headSha: run.headSha,
         requirements: requirementContext,
+        standards: standardsContext,
       })
 
       let effectiveModel: string | null = null
@@ -382,7 +393,11 @@ export class ReviewService {
         await this.store.updateReviewRun(runId, { effectiveModel })
 
       stage = 'publishing the GitHub review'
-      const published = await publication.publish(result, requirementContext)
+      const published = await publication.publish(
+        result,
+        requirementContext,
+        toStoredStandards(standardsContext),
+      )
       const { verdict, conclusion, summary } = published
       access.signal.throwIfAborted()
       stage = 'completing the GitHub check'
@@ -481,6 +496,43 @@ export class ReviewService {
         unavailable: [
           { label: 'PR description and linked issues', reason: 'fetch failed' },
         ],
+      }
+    }
+  }
+
+  // Standards come from the approved base revision via a separate read client;
+  // failing to load optional rules never blocks the code review.
+  private async loadStandardsContext(
+    run: ReviewRun,
+    repositoryId: number,
+    signal: AbortSignal,
+  ): Promise<ReviewStandardsContext> {
+    signal.throwIfAborted()
+    if (!this.github.getReviewStandards)
+      return emptyStandardsContext(run.baseSha)
+    try {
+      const files = await this.github.listPullRequestFiles(
+        run.installationId,
+        run.repoFullName,
+        run.prNumber,
+      )
+      signal.throwIfAborted()
+      const context = await this.github.getReviewStandards(
+        { ...run, baseSha: run.baseSha, repositoryId },
+        files,
+      )
+      signal.throwIfAborted()
+      return context
+    } catch {
+      if (signal.aborted) signal.throwIfAborted()
+      this.logger.warn('review_standards_unavailable', {
+        runId: run.id,
+        repo: run.repoFullName,
+        pr: run.prNumber,
+      })
+      return {
+        ...emptyStandardsContext(run.baseSha),
+        notes: ['Review standards could not be loaded from the base commit.'],
       }
     }
   }

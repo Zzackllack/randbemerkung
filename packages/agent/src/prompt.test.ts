@@ -4,7 +4,9 @@ import {
   ISSUE_BODY_LIMIT,
   ISSUE_TITLE_LIMIT,
   MAX_LINKED_ISSUES,
+  MAX_STANDARD_FILES,
   PR_BODY_LIMIT,
+  STANDARD_CONTENT_LIMIT,
 } from '@randbemerkung/core'
 import { buildReviewInstructions } from './prompt'
 
@@ -103,5 +105,52 @@ describe('buildReviewInstructions', () => {
       },
     })
     assert.ok(prompt.length < 60_000, `prompt length was ${prompt.length}`)
+  })
+
+  it('stays under 60,000 chars even with maximum standards AND requirement context', () => {
+    const prompt = buildReviewInstructions({
+      repository: 'acme/widgets',
+      pullRequestNumber: 42,
+      title: 'T'.repeat(1000),
+      author: 'a'.repeat(256),
+      baseSha: 'a'.repeat(40),
+      headSha: 'b'.repeat(40),
+      requirements: {
+        sources: [
+          {
+            kind: 'pr_body',
+            label: 'PR description',
+            title: 'P'.repeat(300),
+            text: 'é'.repeat(PR_BODY_LIMIT * 2),
+            truncated: false,
+          },
+          ...Array.from({ length: MAX_LINKED_ISSUES }, (_, i) => ({
+            kind: 'issue' as const,
+            label: `issue #${i + 1}`,
+            number: i + 1,
+            title: 't'.repeat(ISSUE_TITLE_LIMIT),
+            text: 'é'.repeat(ISSUE_BODY_LIMIT),
+            truncated: false,
+          })),
+        ],
+        unavailable: [{ label: 'issue #99', reason: 'not found (HTTP 404)' }],
+      },
+      standards: {
+        baseSha: 'a'.repeat(40),
+        rules: Array.from({ length: MAX_STANDARD_FILES }, (_, i) => ({
+          path: `very/long/directory/path/for/package-${i}/.randbemerkung/rules.md`,
+          scope: `very/long/directory/path/for/package-${i}`,
+          blobSha: 'c'.repeat(40),
+          matchedFiles: 100,
+          truncated: false,
+          text: 'é'.repeat(STANDARD_CONTENT_LIMIT * 2),
+        })),
+        notes: [],
+      },
+    })
+    assert.ok(
+      prompt.length < 60_000,
+      `combined prompt length was ${prompt.length}`,
+    )
   })
 })

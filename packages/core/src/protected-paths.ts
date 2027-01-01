@@ -40,6 +40,7 @@ export const DEFAULT_PROTECTED_PATHS: string[] = [
   '.randbemerkung.yml',
   '.randbemerkung.yaml',
   '.randbemerkung.json',
+  '.randbemerkung/**',
 ]
 
 /**

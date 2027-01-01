@@ -530,6 +530,11 @@ function mapRun(row: typeof reviewRuns.$inferSelect): ReviewRun {
     checkConclusion: row.checkConclusion,
     protectedMatches: row.protectedMatches ?? [],
     requirements: row.requirements ?? [],
+    standards: row.standards ?? {
+      baseSha: null,
+      rules: [],
+      notes: [],
+    },
     reviewId: row.reviewId,
     reviewUrl: row.reviewUrl,
     error: row.error,

@@ -20,6 +20,7 @@ import type {
   RunStatus,
   RunTrigger,
 } from './review'
+import type { ReviewStandardsContext, StoredReviewStandards } from './standards'
 
 export type InstallationState = 'active' | 'suspended' | 'deleted'
 
@@ -57,6 +58,7 @@ export interface ReviewRun {
   checkConclusion: CheckConclusion | null
   protectedMatches: ProtectedMatch[]
   requirements: RequirementItem[]
+  standards: StoredReviewStandards
   reviewId: number | null
   reviewUrl: string | null
   error: string | null
@@ -106,6 +108,7 @@ export interface RunPatch {
   checkConclusion?: CheckConclusion | null
   protectedMatches?: ProtectedMatch[]
   requirements?: RequirementItem[]
+  standards?: StoredReviewStandards
   reviewId?: number | null
   reviewUrl?: string | null
   error?: string | null
@@ -302,6 +305,10 @@ export interface GitHubGateway {
   getPullRequestRequirementsContext?(
     target: ReviewHead,
   ): Promise<RequirementContext>
+  getReviewStandards?(
+    target: ReviewHead & { baseSha: string; repositoryId: number },
+    files: readonly GitHubPullRequestFile[],
+  ): Promise<ReviewStandardsContext>
   submitReview(input: SubmitReviewInput): Promise<SubmittedReview>
   writeCheckRun(input: CheckRunInput): Promise<{ id: number }>
 }

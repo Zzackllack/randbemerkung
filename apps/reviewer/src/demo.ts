@@ -129,6 +129,25 @@ export class DemoGitHubGateway implements GitHubGateway {
     }
   }
 
+  async getReviewStandards(
+    target: Parameters<NonNullable<GitHubGateway['getReviewStandards']>>[0],
+  ) {
+    return {
+      baseSha: target.baseSha,
+      rules: [
+        {
+          path: '.randbemerkung/rules.md',
+          blobSha: '1234567890abcdef1234567890abcdef12345678',
+          scope: '',
+          matchedFiles: DEMO_FILES.length,
+          truncated: false,
+          text: 'Validate session tokens before loading user records. Return clear HTTP errors for invalid requests.',
+        },
+      ],
+      notes: [],
+    }
+  }
+
   async submitReview(input: SubmitReviewInput): Promise<SubmittedReview> {
     this.reviewCounter += 1
     return {

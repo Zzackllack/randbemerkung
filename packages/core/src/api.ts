@@ -14,6 +14,7 @@ import {
   reviewSettingsSchema,
   runStatusSchema,
 } from './review'
+import { emptyStoredStandards, storedStandardsSchema } from './standards'
 
 export const installationDtoSchema = z.object({
   id: z.number().int(),
@@ -46,6 +47,7 @@ export const reviewRunSummarySchema = z.object({
   checkConclusion: checkConclusionSchema.nullable(),
   protectedMatches: z.array(protectedMatchSchema).default([]),
   requirements: z.array(requirementItemSchema).default([]),
+  standards: storedStandardsSchema.default(emptyStoredStandards),
   reviewId: z.number().int().nullable(),
   reviewUrl: z.string().nullable(),
   error: z.string().nullable(),

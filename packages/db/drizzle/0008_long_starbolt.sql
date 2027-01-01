@@ -1,0 +1,1 @@
+ALTER TABLE `review_runs` ADD `review_standards` text;

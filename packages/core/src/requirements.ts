@@ -50,6 +50,34 @@ export function emptyRequirementContext(): RequirementContext {
   return { sources: [], unavailable: [] }
 }
 
+// Combined with standards' 20,000 text budget and JSON overhead, total
+// instructions stay comfortably below the 64,000-character input cap.
+export const REQUIREMENT_TOTAL_TEXT_LIMIT = 26_000
+
+/** Enforce a combined text budget across already-bounded context sources. */
+export function fitRequirementContextBudget(
+  context: RequirementContext,
+  maxTotalText = REQUIREMENT_TOTAL_TEXT_LIMIT,
+): RequirementContext {
+  let remaining = maxTotalText
+  const sources: RequirementSource[] = []
+  const unavailable = [...context.unavailable]
+  for (const source of context.sources) {
+    if (remaining <= 0) {
+      unavailable.push({
+        label: source.label,
+        reason: 'omitted to fit prompt size budget',
+      })
+      continue
+    }
+    const text = source.text.slice(0, remaining)
+    const truncated = source.truncated || text.length < source.text.length
+    remaining -= text.length
+    sources.push({ ...source, text, truncated })
+  }
+  return { sources, unavailable }
+}
+
 export function boundRequirementText(
   raw: string | null | undefined,
   limit: number,

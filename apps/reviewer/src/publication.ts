@@ -4,6 +4,7 @@ import {
   buildUnanchoredSection,
   decideReview,
   emptyRequirementContext,
+  emptyStoredStandards,
   evaluatePullRequestPolicy,
   findProtectedMatches,
   formatFindingBody,
@@ -21,6 +22,7 @@ import {
   type ReviewRun,
   type ReviewSettings,
   type ReviewStore,
+  type StoredReviewStandards,
   severityRank,
   type UnanchoredFinding,
 } from '@randbemerkung/core'
@@ -89,6 +91,7 @@ export class ReviewPublication {
   async publish(
     result: ReviewResult,
     requirementContext: RequirementContext = emptyRequirementContext(),
+    standards: StoredReviewStandards = emptyStoredStandards(),
   ) {
     const { run, github, store } = this
     const files = await this.listFiles()
@@ -139,6 +142,7 @@ export class ReviewPublication {
       anchored.length - visible.length,
       requirementContext,
       result.requirements ?? [],
+      standards,
     )
     const review = await github.submitReview({
       installationId: run.installationId,
@@ -154,6 +158,7 @@ export class ReviewPublication {
       reviewUrl: review.htmlUrl,
       protectedMatches,
       requirements: result.requirements ?? [],
+      standards,
     })
     if (!saved) throw new Error('Could not persist the submitted review')
     let changes = 0
@@ -213,6 +218,27 @@ function buildRequirementsSection(
   return lines.join('\n')
 }
 
+function buildStandardsSection(standards: StoredReviewStandards): string {
+  if (standards.rules.length === 0 && standards.notes.length === 0) return ''
+  const lines = ['\n\n### Project review standards']
+  if (standards.baseSha) {
+    lines.push(
+      `_Loaded from approved base commit \`${standards.baseSha}\` (immutable blob SHAs below), never from the PR head._`,
+    )
+  }
+  for (const rule of standards.rules) {
+    const path = rule.path.replace(/[`]/g, '')
+    const scope = (rule.scope || '/').replace(/[`]/g, '')
+    lines.push(
+      `- \`${path}\` · scope \`${scope}\` · blob \`${rule.blobSha.slice(0, 12)}\` · ${rule.matchedFiles} matching changed file(s)${rule.truncated ? ' (truncated to fit prompt budget)' : ''}`,
+    )
+  }
+  for (const note of standards.notes) {
+    lines.push(`- ${singleLine(note, 300)}`)
+  }
+  return lines.join('\n')
+}
+
 function toStoredFindings(
   entries: Array<AnchoredFinding | UnanchoredFinding>,
 ): NewStoredFinding[] {
@@ -235,6 +261,7 @@ function composeReviewBody(
   hidden: number,
   requirementContext: RequirementContext,
   requirements: readonly RequirementItem[],
+  standards: StoredReviewStandards,
 ): string {
   const heading =
     decision.event === 'APPROVE'
@@ -244,6 +271,7 @@ function composeReviewBody(
         : 'Comment'
   let body = `**${heading}**\n\n${decision.summary}`
   body += buildRequirementsSection(requirementContext, requirements)
+  body += buildStandardsSection(standards)
   if (hidden)
     body += `\n\nFindings below the inline threshold: ${hidden}. See the dashboard for details.`
   body += buildUnanchoredSection(unanchored)

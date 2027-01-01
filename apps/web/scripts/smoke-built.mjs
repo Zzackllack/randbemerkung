@@ -85,6 +85,20 @@ const protectedRun = {
   checkRunId: 77,
   checkConclusion: 'action_required',
   protectedMatches: [{ path: 'CODEOWNERS', pattern: '**/CODEOWNERS' }],
+  requirements: [
+    {
+      requirement: 'Reject expired tokens before loading users',
+      source: 'issue #12',
+      status: 'missing',
+      evidence: 'src/session.ts never checks payload.exp.',
+    },
+    {
+      requirement: 'Validate request bodies',
+      source: 'PR description',
+      status: 'verified',
+      evidence: 'src/api/handler.ts returns 400 on invalid input.',
+    },
+  ],
   startedAt: now,
   finishedAt: now,
 }
@@ -717,6 +731,9 @@ try {
   assert.equal(protectedPage.status, 200, protectedHtml)
   assert.match(protectedHtml, /Human approval required for protected paths/)
   assert.match(protectedHtml, /action required/)
+  assert.match(protectedHtml, /Requirements verification/)
+  assert.match(protectedHtml, /Reject expired tokens before loading users/)
+  assert.match(protectedHtml, /issue #12/)
   console.log('PASS protected paths settings, audit and run detail evidence')
 
   const modelInput = { installationId: 1, repositoryId: 42, model: 'model-a' }

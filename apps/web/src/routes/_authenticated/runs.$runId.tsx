@@ -15,6 +15,7 @@ import {
 import { useActor } from '@/components/auth-context'
 import {
   CheckConclusionBadge,
+  RequirementStatusBadge,
   RunStatusBadge,
   SeverityBadge,
   VerdictBadge,
@@ -259,6 +260,43 @@ function RunDetailPage() {
               label="Duration"
               value={formatDuration(run.startedAt, run.finishedAt)}
             />
+          </div>
+        </section>
+      ) : null}
+
+      {run.requirements.length > 0 ? (
+        <section className="space-y-3">
+          <div>
+            <p className="eyebrow">Specification check</p>
+            <h2 className="section-title mt-1">Requirements verification</h2>
+            <p className="mt-1 text-sm text-muted">
+              How the change maps to the PR description and linked GitHub
+              issues. Statuses are informational; verdicts and checks come from
+              findings and review policy.
+            </p>
+          </div>
+          <div className="card overflow-hidden">
+            <ul className="divide-y divide-line">
+              {run.requirements.map((item) => (
+                <li
+                  key={`${item.source}:${item.status}:${item.requirement}`}
+                  className="px-5 py-4"
+                >
+                  <div className="flex flex-wrap items-center gap-2">
+                    <RequirementStatusBadge status={item.status} />
+                    <span className="font-mono text-xs text-muted">
+                      {item.source}
+                    </span>
+                  </div>
+                  <h3 className="mt-2 font-medium text-ink">
+                    {item.requirement}
+                  </h3>
+                  <p className="mt-1 text-sm leading-relaxed whitespace-pre-wrap text-muted">
+                    {item.evidence}
+                  </p>
+                </li>
+              ))}
+            </ul>
           </div>
         </section>
       ) : null}

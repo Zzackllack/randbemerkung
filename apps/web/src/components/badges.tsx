@@ -1,8 +1,10 @@
-import type {
-  CheckConclusion,
-  FindingSeverity,
-  ReviewVerdict,
-  RunStatus,
+import {
+  type CheckConclusion,
+  type FindingSeverity,
+  REQUIREMENT_STATUS_LABELS,
+  type RequirementStatus,
+  type ReviewVerdict,
+  type RunStatus,
 } from '@randbemerkung/core'
 import { Ban, Check, CircleAlert, Clock3, LoaderCircle, X } from 'lucide-react'
 import { humanizeLabel } from '@/lib/format'
@@ -95,6 +97,25 @@ export function CheckConclusionBadge({
       }
     >
       Check: {humanizeLabel(conclusion)}
+    </span>
+  )
+}
+
+const requirementStyles: Record<RequirementStatus, string> = {
+  verified: 'badge badge-good',
+  partial: 'badge badge-warn',
+  missing: 'badge badge-bad',
+  question: 'badge badge-neutral',
+}
+
+export function RequirementStatusBadge({
+  status,
+}: {
+  status: RequirementStatus
+}) {
+  return (
+    <span className={requirementStyles[status]}>
+      {REQUIREMENT_STATUS_LABELS[status]}
     </span>
   )
 }

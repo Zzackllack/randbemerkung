@@ -188,8 +188,10 @@ two full lowercase commit hashes and a millisecond timeout. The bridge uses
 the smaller of the requested timeout and its server cap.
 
 Success is a plain [ReviewResult](../packages/core/src/review.ts) with a
-verdict, nonempty summary and explicit findings array. The
-`X-Review-Model` response header carries the selected model ID separately.
+verdict, nonempty summary and explicit findings array. It may also carry an
+optional `requirements` array (see
+[requirements verification](architecture.md#requirements-verification)).
+The `X-Review-Model` response header carries the selected model ID separately.
 
 ```json
 {
@@ -205,9 +207,21 @@ verdict, nonempty summary and explicit findings array. The
       "title": "Check expiry before loading the user",
       "body": "Reject an expired session here before returning its user."
     }
+  ],
+  "requirements": [
+    {
+      "requirement": "Reject expired sessions before loading the user",
+      "source": "PR description",
+      "status": "missing",
+      "evidence": "src/session.ts:12 calls loadUser before checking exp."
+    }
   ]
 }
 ```
+
+Upgrade the reviewer before deploying a runner build that emits
+`requirements`; reviewers upgraded first ignore nothing and accept both
+omitted and populated arrays.
 
 | Status        | Meaning                                                     |
 | ------------- | ----------------------------------------------------------- |

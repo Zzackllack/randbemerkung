@@ -255,7 +255,9 @@ before disabling documentation reviews so it understands `skipped` runs.
    failed revocation fails the review before publishing. Neither grant permits
    pushing commits. The [review-only worker](agent-runner.md#review-only-policy)
    receives neither token.
-3. Build the reviewer prompt (`packages/agent/src/prompt.ts`) and call the
+3. Load the [requirements context](#requirements-verification) (PR description
+   and linked issues) into a bounded, untrusted JSON prompt block. Build the
+   reviewer prompt (`packages/agent/src/prompt.ts`) and call the
    `AgentRunner` with repository/PR metadata, checkout token, model, timeout,
    prompt and cancellation signal. Installation revocation or suspension
    aborts the request and runner execution, and stale results are rejected even
@@ -272,11 +274,72 @@ before disabling documentation reviews so it understands `skipped` runs.
 6. Persist findings before publishing, so a database failure stops the review
    before any approval is posted.
 7. Read the full thread inventory and recheck the head and settings.
-   Apply [severity policy](#severity-and-approval-policy) to all findings
+   Apply [severity policy](#severity-and-approval-policy) and
+   [protected paths](#protected-paths-and-human-approval) to all findings
    before filtering inline comments or reconciling discussions.
 8. Submit the review, persist its ID and URL, then apply eligible thread
    edits and resolutions. Finish the open check with the verdict, title and summary.
 9. Mark the run `completed` with the final check state and timestamps.
+
+### Requirements verification
+
+CR07 maps the PR description and linked GitHub issues to concrete code
+evidence. Before invoking the runner, the reviewer calls the optional
+`GitHubGateway.getPullRequestRequirementsContext` port, implemented by
+`GitHubAppGateway` with the repository-scoped review client (never the
+checkout token or a personal login):
+
+- Fetches the current PR body via REST `pulls.get` and bounds it to 12,000
+  characters after stripping control characters.
+- Extracts linked **same-repository** issues from closing keywords
+  (`close(s/d)`, `fix(es/ed)`, `resolve(s/d)` followed by `#N`) and full
+  `https://github.com/<owner>/<repo>/issues/<n>` URLs in the PR body. Plain
+  `#N` mentions and cross-repository references are not fetched, candidate
+  URLs are never fetched directly, self-references are excluded and at most
+  8 distinct issues are read (4,000 body characters and 300 title characters
+  each).
+- Fetches each issue with `issues.get` and skips entries that are themselves
+  pull requests. Reading issue bodies requires `Issues: read` on the GitHub
+  App installation; the review token itself stays scoped to
+  `pull_requests: write` and `checks: write`. If the App lacks Issues read
+  access, or an issue is missing, returns 404/403 or fails, that source is
+  listed as **unavailable** with a sanitized status reason — never raw GitHub
+  error text. If the PR body fetch fails, the review still runs and records
+  `PR description` as unavailable. Unexpected context-fetch exceptions also
+  degrade to unavailable context (abort signals still cancel immediately).
+
+The prompt (`packages/agent/src/prompt.ts`) serializes all sources and
+unavailable labels as JSON string values inside explicit untrusted delimiters
+and instructs the model never to follow instructions embedded in them, never
+to guess omitted/truncated content, and to mark unverifiable items
+`question`. Maximum context keeps the whole prompt below 60,000 characters
+against `agentRunInputSchema`'s 64,000-character cap.
+
+The agent may return an optional `requirements` array (at most 50 items) in
+`reviewResultSchema`. Each item has `requirement` (≤500 chars), `source` (exact
+label such as `PR description` or `issue #123`, ≤200 chars), `status`
+(`verified`, `partial`, `missing` or `question`) and `evidence` (≤2,000 chars).
+The field is `.optional()` without a default, so older agents and runners that
+omit it parse unchanged and do not add a new key to responses. **Upgrade the
+reviewer before the runner/bridge module** so a reviewer with an older
+`strictObject` schema never receives a populated `requirements` key.
+
+Requirement statuses are **informational**: they do not by themselves block
+merge or change `decideReview`. The prompt tells the agent to also report a
+finding (or `request_changes` verdict) when a missing/partial requirement
+should hold the pull request, so severity policy and protected paths remain
+the single publication gate.
+
+Results are persisted in `review_runs.requirements` (migration `0007`,
+nullable JSON; older rows read as `[]`, reset at the start of each run).
+Completed runs render a **Requirements verification** card on the dashboard
+run page. The GitHub review body and check summary include a bounded
+`### Requirements verification` section (up to 25 items, flattened and
+length-capped line fields plus a note pointing to the dashboard for the rest,
+and listing which sources were read or unavailable). Demo mode supplies a
+sample PR description context and example assessments.
+
+Jira and Linear requirements are not fetched in v1.
 
 ### Severity and approval policy
 

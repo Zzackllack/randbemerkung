@@ -160,6 +160,13 @@ Key behaviours:
   `action_required` until a maintainer reviews them and the run is retried
   (or a new commit arrives). Defaults and patterns live in **Settings →
   Protected paths**.
+- **[Requirements verification](docs/architecture.md#requirements-verification).**
+  Reviews read the PR description and same-repository linked issues (closing
+  keywords and issue URLs, up to 8 issues) as untrusted data. The run page and
+  review body map each requirement to verified, partial, missing or question
+  status with evidence. Granting the App `Issues: read` lets it read issue
+  bodies; without it, PR descriptions are still checked and unreadable issues
+  are reported as unavailable.
 - **Re-reviews** compare App-authored discussions with the current diff.
   Existing findings stay on their threads, resolved matches stay resolved
   and obsolete, unanswered threads can be retired after a complete review.

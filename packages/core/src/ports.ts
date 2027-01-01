@@ -7,6 +7,7 @@ import type {
   SetRepositoryModelInput,
 } from './api'
 import type { PullRequestEvent, PullRequestPolicyInput } from './events'
+import type { ProtectedMatch } from './protected-paths'
 import type {
   CheckConclusion,
   DiffSide,
@@ -53,6 +54,7 @@ export interface ReviewRun {
   checkName: string | null
   checkRunId: number | null
   checkConclusion: CheckConclusion | null
+  protectedMatches: ProtectedMatch[]
   reviewId: number | null
   reviewUrl: string | null
   error: string | null
@@ -100,6 +102,7 @@ export interface RunPatch {
   checkName?: string | null
   checkRunId?: number | null
   checkConclusion?: CheckConclusion | null
+  protectedMatches?: ProtectedMatch[]
   reviewId?: number | null
   reviewUrl?: string | null
   error?: string | null

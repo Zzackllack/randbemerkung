@@ -105,3 +105,32 @@ it('keeps models on rename, clears them on transfer and rejects stale writes', a
     transferred,
   ])
 })
+
+it('persists protected match evidence and action_required conclusions', async (t) => {
+  const opened = openDatabase(':memory:')
+  t.after(() => opened.close())
+  const store = createReviewStore(opened.db)
+  const created = await store.createReviewRun(run)
+  assert.deepEqual(created.protectedMatches, [])
+
+  const matches = [
+    { path: 'CODEOWNERS', pattern: '**/CODEOWNERS' },
+    { path: 'infra/.token', pattern: 'infra/**' },
+  ]
+  const updated = await store.updateReviewRun(run.id, {
+    protectedMatches: matches,
+    checkConclusion: 'action_required',
+  })
+  assert.deepEqual(updated?.protectedMatches, matches)
+  assert.equal(updated?.checkConclusion, 'action_required')
+  assert.deepEqual(
+    (await store.getReviewRunDetail(run.id))?.protectedMatches,
+    matches,
+  )
+
+  // Rows written before the migration have NULL protected_matches.
+  opened.sqlite
+    .prepare('UPDATE review_runs SET protected_matches = NULL WHERE id = ?')
+    .run(run.id)
+  assert.deepEqual((await store.getReviewRun(run.id))?.protectedMatches, [])
+})

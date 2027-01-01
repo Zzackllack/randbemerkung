@@ -1,6 +1,12 @@
 import { z } from 'zod'
 import { modelIdSchema, repositoryFullNameSchema } from './agent'
 import {
+  DEFAULT_PROTECTED_PATHS,
+  protectedMatchSchema,
+  protectedPathsSchema,
+} from './protected-paths'
+import {
+  checkConclusionSchema,
   FINDING_POLICY_DEFAULTS,
   findingPolicySchema,
   reviewFindingSchema,
@@ -36,7 +42,8 @@ export const reviewRunSummarySchema = z.object({
   effectiveModel: modelIdSchema.nullable().default(null),
   checkName: z.string().nullable(),
   checkRunId: z.number().int().nullable(),
-  checkConclusion: z.enum(['success', 'failure', 'neutral']).nullable(),
+  checkConclusion: checkConclusionSchema.nullable(),
+  protectedMatches: z.array(protectedMatchSchema).default([]),
   reviewId: z.number().int().nullable(),
   reviewUrl: z.string().nullable(),
   error: z.string().nullable(),
@@ -160,11 +167,12 @@ export const repositoryModelEnvelopeSchema = z.object({
   repository: repositoryModelSchema,
 })
 
-// An older dashboard knows nothing about severity controls. Omitted
-// thresholds must survive a save during a rolling upgrade.
-export const updateSettingsInputSchema = reviewSettingsSchema.extend(
-  findingPolicySchema.partial().shape,
-)
+// An older dashboard knows nothing about severity or protected-path controls.
+// Omitted policy fields must survive a save during a rolling upgrade.
+export const updateSettingsInputSchema = reviewSettingsSchema.extend({
+  ...findingPolicySchema.partial().shape,
+  protectedPaths: protectedPathsSchema.optional(),
+})
 export type UpdateSettingsInput = z.infer<typeof updateSettingsInputSchema>
 
 export const setInstallationAllowedInputSchema = z.object({
@@ -230,10 +238,14 @@ const auditedSettingsSchema = reviewSettingsSchema
     reviewBots: true,
     reviewDocsOnly: true,
   })
-  .extend(findingPolicySchema.partial().shape)
+  .extend({
+    ...findingPolicySchema.partial().shape,
+    protectedPaths: protectedPathsSchema.optional(),
+  })
   .transform((settings) => ({
     ...FINDING_POLICY_DEFAULTS,
     ...settings,
+    protectedPaths: settings.protectedPaths ?? [...DEFAULT_PROTECTED_PATHS],
   }))
 
 const auditedRun = {

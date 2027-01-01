@@ -5,6 +5,7 @@ import type {
   DiffSide,
   FindingSeverity,
   InstallationState,
+  ProtectedMatch,
   ReviewVerdict,
   RunStatus,
   RunTrigger,
@@ -58,6 +59,9 @@ export const reviewRuns = sqliteTable(
     checkName: text('check_name'),
     checkRunId: integer('check_run_id'),
     checkConclusion: text('check_conclusion').$type<CheckConclusion>(),
+    protectedMatches: text('protected_matches', { mode: 'json' }).$type<
+      ProtectedMatch[]
+    >(),
     reviewId: integer('review_id'),
     reviewUrl: text('review_url'),
     error: text('error'),

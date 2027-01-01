@@ -287,6 +287,7 @@ export class ReviewService {
       effectiveModel: null,
       error: null,
       checkConclusion: null,
+      protectedMatches: [],
     })
 
     const check = new ReviewCheck(
@@ -402,6 +403,7 @@ export class ReviewService {
         effectiveModel,
         reviewEvent: published.event,
         checkConclusion: conclusion,
+        protectedMatches: published.protectedMatches.length,
         findings: result.findings.length,
         unanchoredFindings: published.unanchored,
         threadChanges: published.changes,
@@ -603,6 +605,8 @@ function checkTitle(checkName: string, decision: ReviewDecision): string {
   if (decision.event === 'APPROVE') return `${checkName}: approved`
   if (decision.event === 'REQUEST_CHANGES')
     return `${checkName}: changes requested`
+  if (decision.conclusion === 'action_required')
+    return `${checkName}: human approval required`
   if (decision.conclusion === 'failure')
     return `${checkName}: severity threshold reached`
   if (decision.verdict === 'request_changes')

@@ -70,6 +70,19 @@ it('creates an in-progress check then updates its ID without sending a head on P
   assert.equal(calls[1]?.body.external_id, check.externalId)
 })
 
+it('publishes action_required conclusions for human-gated checks', async () => {
+  const { client, calls } = fixture()
+  const result = await publishCheck(client, repository, {
+    ...check,
+    status: 'completed',
+    conclusion: 'action_required',
+    title: 'Human approval required',
+  })
+  assert.equal(result.id, 57)
+  assert.equal(calls[0]?.body.status, 'completed')
+  assert.equal(calls[0]?.body.conclusion, 'action_required')
+})
+
 it('only replaces checks that GitHub reports missing', async () => {
   const { client, calls } = fixture(404)
   const replacement = await publishCheck(client, repository, {

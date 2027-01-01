@@ -1252,3 +1252,152 @@ describe('severity policy at publication', () => {
     assert.equal((await service.getRun(run.id))?.findings.length, 11)
   })
 })
+
+describe('protected paths', () => {
+  const cleanApproval: ReviewResult = {
+    verdict: 'approve',
+    summary: 'Looks good to me.',
+    findings: [],
+  }
+
+  it('runs the review and posts findings but withholds approval and marks action_required', async (t) => {
+    const { service, github, runner } = createTestContext(t, () => ({
+      verdict: 'approve',
+      summary: 'Clean change.',
+      findings: [
+        {
+          path: '.github/workflows/ci.yml',
+          line: 2,
+          side: 'RIGHT',
+          severity: 'nit',
+          body: 'Optional cleanup.',
+        },
+      ],
+    }))
+    await allowInstallation(service)
+    github.files = [
+      {
+        filename: '.github/workflows/ci.yml',
+        status: 'modified',
+        patch: '@@ -1,2 +1,3 @@\n name: ci\n+run: echo hi\n',
+      },
+    ]
+    const run = await push(service, 'protected-head')
+    assert.ok(run)
+    assert.equal(runner.calls, 1)
+    assert.equal(run.status, 'completed')
+    assert.equal(run.verdict, 'comment')
+    assert.equal(run.checkConclusion, 'action_required')
+    assert.deepEqual(run.protectedMatches, [
+      { path: '.github/workflows/ci.yml', pattern: '.github/workflows/**' },
+    ])
+    assert.match(run.summary ?? '', /Human approval required/)
+    assert.equal(github.reviews[0]?.event, 'COMMENT')
+    assert.equal(github.reviews[0]?.comments.length, 1)
+    assert.match(github.reviews[0]?.body ?? '', /Human approval required/)
+    const finishedCheck = github.checks.at(-1)
+    assert.equal(finishedCheck?.status, 'completed')
+    assert.equal(finishedCheck?.conclusion, 'action_required')
+    assert.match(finishedCheck?.title ?? '', /human approval required/)
+    const detail = await service.getRun(run.id)
+    assert.equal(detail?.findings.length, 1)
+  })
+
+  it('applies custom patterns even in advisory mode and scopes the gate per PR', async (t) => {
+    const { service, github } = createTestContext(t, () => cleanApproval)
+    await allowInstallation(service)
+    await service.updateSettings({
+      ...(await service.getSettings()),
+      blockOnRequestChanges: false,
+      protectedPaths: ['infra/**'],
+    })
+    github.files = [
+      {
+        filename: 'infra/main.tf',
+        status: 'modified',
+        patch: '@@ -0,0 +1 @@\n+resource {}',
+      },
+    ]
+    const gated = await push(service, 'infra-head')
+    assert.equal(gated?.checkConclusion, 'action_required')
+    assert.equal(github.reviews[0]?.event, 'COMMENT')
+
+    github.files = demoFiles
+    const ungated = await push(service, 'normal-head')
+    assert.equal(ungated?.verdict, 'approve')
+    assert.equal(ungated?.checkConclusion, 'success')
+    assert.deepEqual(ungated?.protectedMatches, [])
+    assert.equal(github.reviews[1]?.event, 'APPROVE')
+  })
+
+  it('catches renames out of protected paths', async (t) => {
+    const { service, github } = createTestContext(t, () => cleanApproval)
+    await allowInstallation(service)
+    await service.updateSettings({
+      ...(await service.getSettings()),
+      protectedPaths: ['infra/**'],
+    })
+    github.files = [
+      {
+        filename: 'docs/deploy.md',
+        previousFilename: 'infra/deploy.tf',
+        status: 'renamed',
+      },
+    ]
+    const renamed = await push(service, 'renamed-head')
+    assert.equal(renamed?.checkConclusion, 'action_required')
+    assert.deepEqual(renamed?.protectedMatches, [
+      { path: 'infra/deploy.tf', pattern: 'infra/**' },
+    ])
+  })
+
+  it('keeps failing findings stronger than the protected-path gate and preserves settings on legacy saves', async (t) => {
+    const { service, github } = createTestContext(t, () => ({
+      verdict: 'approve',
+      summary: 'Only a minor nit.',
+      findings: [
+        {
+          path: 'CODEOWNERS',
+          line: 1,
+          side: 'RIGHT',
+          severity: 'minor',
+          body: 'Check ownership entry.',
+        },
+      ],
+    }))
+    await allowInstallation(service)
+    const before = await service.getSettings()
+    // Simulate an older web client that omits protectedPaths entirely.
+    await service.updateSettings({
+      defaultModel: before.defaultModel,
+      checkName: before.checkName,
+      blockOnRequestChanges: before.blockOnRequestChanges,
+      reviewDrafts: false,
+      reviewForks: false,
+      reviewBots: false,
+      reviewDocsOnly: true,
+      minInlineSeverity: 'nit',
+      requestChangesSeverity: 'major',
+      failCheckSeverity: 'minor',
+    })
+    assert.deepEqual(
+      (await service.getSettings()).protectedPaths,
+      before.protectedPaths,
+    )
+
+    github.files = [
+      {
+        filename: 'CODEOWNERS',
+        status: 'modified',
+        patch: '@@ -0,0 +1 @@\n+* @acme/owners\n',
+      },
+    ]
+    const run = await push(service, 'protected-fail-head')
+    assert.equal(run?.verdict, 'comment')
+    assert.equal(github.reviews[0]?.event, 'COMMENT')
+    assert.equal(run?.checkConclusion, 'failure')
+    assert.deepEqual(run?.protectedMatches, [
+      { path: 'CODEOWNERS', pattern: '**/CODEOWNERS' },
+    ])
+  })
+})

@@ -4,6 +4,7 @@ import {
   buildUnanchoredSection,
   decideReview,
   evaluatePullRequestPolicy,
+  findProtectedMatches,
   formatFindingBody,
   type GitHubGateway,
   isDocumentationOnly,
@@ -98,7 +99,11 @@ export class ReviewPublication {
     // The files endpoint follows the live PR head. A force-push during the
     // agent run or pagination must not result in a review of a different diff.
     const { pr, settings } = await this.requireCurrent()
-    const decision = decideReview(result, settings)
+    const protectedMatches = findProtectedMatches(
+      files,
+      settings.protectedPaths,
+    )
+    const decision = decideReview(result, settings, protectedMatches)
     const visible = anchored
       .filter(
         ({ finding }) =>
@@ -138,6 +143,7 @@ export class ReviewPublication {
     const saved = await store.updateReviewRun(run.id, {
       reviewId: review.id,
       reviewUrl: review.htmlUrl,
+      protectedMatches,
     })
     if (!saved) throw new Error('Could not persist the submitted review')
     let changes = 0
@@ -148,6 +154,7 @@ export class ReviewPublication {
     return {
       body,
       ...decision,
+      protectedMatches: saved.protectedMatches,
       unanchored: unanchored.length,
       changes,
       suppressed: plan.suppressed,

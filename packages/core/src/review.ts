@@ -1,5 +1,9 @@
 import { z } from 'zod'
 import { modelIdSchema } from './agent'
+import {
+  DEFAULT_PROTECTED_PATHS,
+  protectedPathsSchema,
+} from './protected-paths'
 
 export const reviewVerdictSchema = z.enum([
   'approve',
@@ -64,7 +68,12 @@ export const runStatusSchema = z.enum([
 ])
 export type RunStatus = z.infer<typeof runStatusSchema>
 
-export const checkConclusionSchema = z.enum(['success', 'failure', 'neutral'])
+export const checkConclusionSchema = z.enum([
+  'success',
+  'failure',
+  'neutral',
+  'action_required',
+])
 export type CheckConclusion = z.infer<typeof checkConclusionSchema>
 
 export const findingPolicySchema = z.object({
@@ -84,6 +93,7 @@ export const reviewSettingsSchema = z.object({
   reviewBots: z.boolean(),
   // Older settings and audit snapshots always reviewed docs-only changes.
   reviewDocsOnly: z.boolean().default(true),
+  protectedPaths: protectedPathsSchema,
 })
 export type ReviewSettings = z.infer<typeof reviewSettingsSchema>
 
@@ -105,4 +115,5 @@ export const REVIEW_SETTINGS_DEFAULTS: ReviewSettings = {
   reviewForks: false,
   reviewBots: false,
   reviewDocsOnly: true,
+  protectedPaths: [...DEFAULT_PROTECTED_PATHS],
 }

@@ -617,4 +617,16 @@ it('preserves thresholds on legacy saves and rejects invalid settings without au
     previous: policy,
     settings: expected,
   })
+
+  assert.equal(
+    (await put({ ...expected, protectedPaths: ['!src/**'] })).status,
+    400,
+  )
+  assert.equal(
+    (await put({ ...expected, protectedPaths: ['infra/**'] })).status,
+    200,
+  )
+  assert.deepEqual((await service.getSettings()).protectedPaths, ['infra/**'])
+  const afterProtected = await service.getAuditPage({})
+  assert.equal(afterProtected.events.length, 3)
 })

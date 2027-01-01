@@ -89,6 +89,70 @@ it('keeps blocking findings advisory without granting approval when enforcement 
   }
 })
 
+it('withholds approval on protected paths while keeping review and findings active', () => {
+  const matches = [
+    { path: '.github/workflows/ci.yml', pattern: '.github/workflows/**' },
+  ]
+  const decision = decideReview(review('nit'), defaults, matches)
+  assert.equal(decision.verdict, 'comment')
+  assert.equal(decision.event, 'COMMENT')
+  assert.equal(decision.conclusion, 'action_required')
+  assert.match(decision.summary, /Human approval required/)
+  assert.match(decision.summary, /\.github\/workflows\/ci\.yml/)
+  assert.match(decision.summary, /matched `\.github\/workflows\/\*\*`/)
+
+  // Explicit agent comments also never become approvals and keep action_required.
+  const comment = decideReview(
+    { ...review('nit'), verdict: 'comment' },
+    defaults,
+    matches,
+  )
+  assert.equal(comment.event, 'COMMENT')
+  assert.equal(comment.conclusion, 'action_required')
+})
+
+it('enforces protected paths in advisory mode and preserves stronger finding outcomes', () => {
+  const matches = [{ path: 'CODEOWNERS', pattern: '**/CODEOWNERS' }]
+  const advisory = decideReview(
+    review('blocker'),
+    { ...defaults, blockOnRequestChanges: false },
+    matches,
+  )
+  assert.equal(advisory.verdict, 'request_changes')
+  assert.equal(advisory.event, 'COMMENT')
+  assert.equal(advisory.conclusion, 'action_required')
+
+  const blocking = decideReview(review('blocker'), defaults, matches)
+  assert.equal(blocking.verdict, 'request_changes')
+  assert.equal(blocking.event, 'REQUEST_CHANGES')
+  assert.equal(blocking.conclusion, 'failure')
+
+  const failOnly = decideReview(
+    review('minor'),
+    {
+      ...defaults,
+      requestChangesSeverity: 'blocker',
+      failCheckSeverity: 'minor',
+    },
+    matches,
+  )
+  assert.equal(failOnly.event, 'COMMENT')
+  assert.equal(failOnly.conclusion, 'failure')
+})
+
+it('ignores protected matches when protected paths are disabled or absent', () => {
+  const matches = [{ path: 'CODEOWNERS', pattern: '**/CODEOWNERS' }]
+  const disabled = decideReview(
+    review('nit'),
+    { ...defaults, protectedPaths: [] },
+    matches,
+  )
+  assert.equal(disabled.event, 'APPROVE')
+  assert.equal(disabled.conclusion, 'success')
+  const untouched = decideReview(review('nit'), defaults, [])
+  assert.equal(untouched.event, 'APPROVE')
+})
+
 it('rejects missing severities and malformed severity settings', () => {
   const input = review('blocker')
   assert.equal(
@@ -102,6 +166,8 @@ it('rejects missing severities and malformed severity settings', () => {
     { minInlineSeverity: 'low' },
     { requestChangesSeverity: 'off' },
     { failCheckSeverity: '' },
+    { protectedPaths: undefined },
+    { protectedPaths: ['!src/**'] },
     ...[-1, 51, 1.5, '5', null].map((maxInlineComments) => ({
       maxInlineComments,
     })),

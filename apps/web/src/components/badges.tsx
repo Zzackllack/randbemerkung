@@ -89,7 +89,9 @@ export function CheckConclusionBadge({
           ? 'badge badge-good'
           : conclusion === 'failure'
             ? 'badge badge-bad'
-            : 'badge badge-neutral'
+            : conclusion === 'action_required'
+              ? 'badge badge-warn'
+              : 'badge badge-neutral'
       }
     >
       Check: {humanizeLabel(conclusion)}

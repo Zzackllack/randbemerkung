@@ -24,16 +24,32 @@ const settingNames = {
   reviewDocsOnly: 'Review documentation-only pull requests',
   reviewForks: 'Review forks',
   reviewBots: 'Review bot authors',
+  protectedPaths: 'Protected paths',
 } satisfies Record<keyof SettingsAction['settings'], string>
 
-function settingValue(value: string | boolean | number) {
-  return typeof value === 'boolean' ? (value ? 'On' : 'Off') : value
+function settingValue(value: string | boolean | number | string[]) {
+  if (typeof value === 'boolean') return value ? 'On' : 'Off'
+  if (Array.isArray(value)) return value.length ? value.join(', ') : '(none)'
+  return value
+}
+
+function sameSetting(
+  left: string | boolean | number | string[],
+  right: string | boolean | number | string[],
+) {
+  if (Array.isArray(left) && Array.isArray(right)) {
+    return (
+      left.length === right.length &&
+      left.every((item, index) => item === right[index])
+    )
+  }
+  return left === right
 }
 
 function SettingsChanges({ action }: { action: SettingsAction }) {
   const keys = Object.keys(settingNames) as (keyof typeof settingNames)[]
   const changes = keys.filter(
-    (key) => action.previous[key] !== action.settings[key],
+    (key) => !sameSetting(action.previous[key], action.settings[key]),
   )
   if (!changes.length) return 'Saved the current values without changes.'
   return (

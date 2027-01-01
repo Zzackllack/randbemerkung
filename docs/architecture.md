@@ -315,7 +315,74 @@ bodies point to the dashboard for the complete list.
 
 Upgrade the reviewer before the web service. Existing settings and audit
 snapshots get the defaults above. Saves from an older web service preserve
-the current severity settings. No SQLite migration is needed.
+the current severity settings. No SQLite migration is needed for severity
+thresholds alone.
+
+### Protected paths and human approval
+
+CR03 requires human approval for sensitive files, including ownership and
+approval-policy files. The review agent still runs, findings are stored and
+inline comments are posted as usual, but `decideReview` never returns an
+approval for a matching pull request.
+
+`protectedPaths` holds up to 100 POSIX glob patterns (up to 200 characters
+each). Negated patterns (leading `!`), leading `/`, backslashes, control
+characters and `..` segments are rejected. Matching uses `picomatch` with
+`dot: true` and `nonegate: true`:
+
+- `**` crosses directories; `*` stays inside one path segment.
+- Dotfiles such as `.github/...` and `.env` match (`dot: true`). A file name
+  is only ever matched as a candidate string, never compiled as a pattern.
+- A pattern without `/` matches only at the repository root. Use
+  `**/CODEOWNERS` to match at any depth.
+- Renames and moves check both `filename` and `previousFilename`, so moving
+  a file out of a protected directory still requires human approval.
+
+The defaults protect approval policy, ownership and CI gates:
+
+- `**/CODEOWNERS`
+- `.github/workflows/**`, `.github/actions/**`, `.github/rulesets/**`
+- `.github/settings.yml`
+- `.randbemerkung.yml`, `.randbemerkung.yaml`, `.randbemerkung.json`
+
+Admins edit patterns under **Settings → Protected paths** (one per line), or
+clear the list to disable the gate. Settings changes are audited, including
+protected-path lists, and older dashboard saves that omit `protectedPaths`
+preserve the configured list.
+
+When protected paths match, the base severity decision is still computed
+first. Findings that already request changes or fail the check keep their
+stronger outcome:
+
+| Base outcome (blocking mode) | GitHub review event | Check conclusion  | Stored verdict    |
+| ---------------------------- | ------------------- | ----------------- | ----------------- |
+| Would approve (`APPROVE`)    | COMMENT             | `action_required` | `comment`         |
+| Would comment (`COMMENT`)    | COMMENT             | `action_required` | `comment`         |
+| Advisory request changes     | COMMENT             | `action_required` | `request_changes` |
+| Blocking request changes     | REQUEST_CHANGES     | `failure`         | `request_changes` |
+
+Protected-path enforcement also applies when `blockOnRequestChanges` is off:
+advisory mode relaxes severity objections, never human gating on protected
+files. The review body and check summary list up to 12 matched paths and
+patterns and explain that Randbemerkung withheld approval.
+
+Each run stores its matched evidence in `review_runs.protected_matches`
+(migration `0006`, nullable JSON, up to 200 deduplicated `{ path, pattern }`
+entries; older rows read as `[]`). The run detail page renders the matched
+files and patterns, and the check conclusion badge shows `action required`.
+
+A `action_required` check blocks merge while the check is required in branch
+protection. It stays `action_required` on that commit until a new run
+re-evaluates it: changing settings alone does not rewrite published checks,
+and a human's GitHub approval does not by itself change a completed check
+run. An operator can select **Retry review** after a maintainer has reviewed
+or removed the protected change, or a new commit triggers a fresh run. Keep
+GitHub CODEOWNERS review rules enabled alongside protected paths rather than
+relying on a single gate.
+
+Upgrade the reviewer before the web service: reviewer startup applies the
+`0006` SQLite migration and understands `action_required` before the new web
+service renders it.
 
 ### Re-reviews and force-pushes
 

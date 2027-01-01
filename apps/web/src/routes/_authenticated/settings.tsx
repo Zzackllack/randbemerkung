@@ -1,4 +1,9 @@
-import { findingSeveritySchema, type ReviewSettings } from '@randbemerkung/core'
+import {
+  DEFAULT_PROTECTED_PATHS,
+  findingSeveritySchema,
+  protectedPathsSchema,
+  type ReviewSettings,
+} from '@randbemerkung/core'
 import type { AnyFieldApi } from '@tanstack/react-form'
 import { useForm } from '@tanstack/react-form'
 import {
@@ -37,6 +42,7 @@ function SettingsPage() {
     kind: 'ok' | 'error'
     text: string
   } | null>(null)
+  const [resetVersion, setResetVersion] = useState(0)
 
   const mutation = useMutation({
     mutationFn: (values: ReviewSettings) => saveSettings({ data: values }),
@@ -320,6 +326,55 @@ function SettingsPage() {
               </form.Field>
             </div>
           </section>
+
+          <section className="card p-5 sm:p-6">
+            <h2 className="font-display text-2xl text-ink">Protected paths</h2>
+            <p className="mt-1 text-xs leading-relaxed text-muted">
+              Pull requests touching these paths are still reviewed and can
+              receive inline findings, but Randbemerkung never approves them. It
+              posts a comment (or requests changes for strong findings) and sets
+              the check to <code>action_required</code> so a maintainer must
+              approve on GitHub. This applies even in advisory mode.
+            </p>
+
+            <form.Field
+              name="protectedPaths"
+              validators={{
+                onChange: ({ value }) =>
+                  protectedPathsSchema.safeParse(value).success
+                    ? undefined
+                    : 'Use up to 100 globs (max 200 chars each), without leading / or !, backslashes or .. segments',
+              }}
+            >
+              {(field) => (
+                <div className="mt-4">
+                  <label htmlFor={field.name} className="label">
+                    Protected path patterns
+                  </label>
+                  <ProtectedPathsInput
+                    key={resetVersion}
+                    id={field.name}
+                    value={field.state.value}
+                    onValueChange={field.handleChange}
+                    onBlur={field.handleBlur}
+                  />
+                  <FieldError field={field} />
+                  <p className="hint mt-2">
+                    One glob per line. <code>**</code> crosses directories,{' '}
+                    <code>*</code> stays within one segment, and dotfiles are
+                    matched. A pattern without <code>/</code> matches only at
+                    the repository root (use <code>**/NAME</code> for any
+                    directory). Renames check both old and new file names.
+                  </p>
+                  <p className="hint mt-2">
+                    Default policy and ownership protection:{' '}
+                    {DEFAULT_PROTECTED_PATHS.join(', ')}. Clear the box to
+                    disable protected-path gating.
+                  </p>
+                </div>
+              )}
+            </form.Field>
+          </section>
         </fieldset>
 
         <div className="flex flex-wrap items-center gap-3">
@@ -357,6 +412,7 @@ function SettingsPage() {
                 aria-busy={mutation.isPending}
                 onClick={() => {
                   form.reset()
+                  setResetVersion((version) => version + 1)
                   setMessage(null)
                 }}
               >
@@ -434,6 +490,43 @@ function BooleanField({
         </span>
       </span>
     </label>
+  )
+}
+
+function ProtectedPathsInput({
+  id,
+  value,
+  onValueChange,
+  onBlur,
+}: {
+  id: string
+  value: string[]
+  onValueChange: (paths: string[]) => void
+  onBlur: () => void
+}) {
+  // Keep the raw textarea text locally so blank lines and a trailing newline
+  // do not collapse while an operator is typing a list of globs.
+  const [text, setText] = useState(() => value.join('\n'))
+  return (
+    <textarea
+      id={id}
+      name={id}
+      rows={6}
+      className="input mt-2 font-mono text-xs"
+      spellCheck={false}
+      value={text}
+      onBlur={onBlur}
+      onChange={(event) => {
+        const next = event.target.value
+        setText(next)
+        onValueChange(
+          next
+            .split('\n')
+            .map((line) => line.trim())
+            .filter((line) => line.length > 0),
+        )
+      }}
+    />
   )
 }
 

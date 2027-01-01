@@ -154,6 +154,12 @@ Key behaviours:
   even if the agent recommends approval. Under **Settings → Verdict and
   triggers**, admins can set those thresholds independently. Turning off
   blocking makes objections advisory. They still prevent an approval.
+- **[Protected paths](docs/architecture.md#protected-paths-and-human-approval).**
+  Pull requests touching ownership, CI or configured policy globs still get
+  reviewed and inline findings, but never an approval. The check reports
+  `action_required` until a maintainer reviews them and the run is retried
+  (or a new commit arrives). Defaults and patterns live in **Settings →
+  Protected paths**.
 - **Re-reviews** compare App-authored discussions with the current diff.
   Existing findings stay on their threads, resolved matches stay resolved
   and obsolete, unanswered threads can be retired after a complete review.

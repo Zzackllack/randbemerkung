@@ -171,6 +171,32 @@ function RunDetailPage() {
         </section>
       ) : null}
 
+      {run.protectedMatches.length > 0 ? (
+        <section className="card border-warn/40 p-5 sm:p-6">
+          <h2 className="font-display text-2xl text-ink">
+            Human approval required for protected paths
+          </h2>
+          <p className="mt-1 text-sm leading-relaxed text-muted">
+            Randbemerkung withheld its approval. A maintainer must review and
+            approve these files on GitHub. The check reports{' '}
+            <code>action_required</code> unless a stronger finding fails it.
+          </p>
+          <ul className="mt-3 space-y-1.5 text-xs">
+            {run.protectedMatches.map((match) => (
+              <li
+                key={`${match.pattern}:${match.path}`}
+                className="font-mono text-ink"
+              >
+                {match.path}{' '}
+                <span className="font-sans text-muted">
+                  (pattern <code className="font-mono">{match.pattern}</code>)
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
       {run.status === 'failed' ? (
         <section className="card border-bad/40 p-5 sm:p-6">
           <div className="flex items-start gap-3">

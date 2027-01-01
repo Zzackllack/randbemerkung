@@ -75,6 +75,19 @@ const skippedRun = {
   startedAt: now,
   finishedAt: now,
 }
+const protectedRun = {
+  ...sampleRun,
+  id: 'run-protected',
+  status: 'completed',
+  verdict: 'comment',
+  summary: 'Human approval required — protected paths.',
+  checkName: 'Randbemerkung',
+  checkRunId: 77,
+  checkConclusion: 'action_required',
+  protectedMatches: [{ path: 'CODEOWNERS', pattern: '**/CODEOWNERS' }],
+  startedAt: now,
+  finishedAt: now,
+}
 const sampleInstallation = {
   id: 1,
   accountLogin: 'demo-org',
@@ -95,6 +108,7 @@ let settings = {
   reviewDrafts: false,
   reviewForks: false,
   reviewBots: false,
+  protectedPaths: ['**/CODEOWNERS', '.github/workflows/**'],
 }
 
 function readNodeRequestBody(request) {
@@ -176,6 +190,8 @@ const reviewer = createHttpServer((request, response) => {
     }
     if (url === '/api/runs/run-docs')
       return send({ ...skippedRun, findings: [] })
+    if (url === '/api/runs/run-protected')
+      return send({ ...protectedRun, findings: [] })
     if (url === '/api/runs/run-1/retry') return send({ run: sampleRun })
     if (url === '/api/runs/run-1') return send({ ...sampleRun, findings: [] })
     if (url === '/api/installations') {
@@ -549,6 +565,7 @@ try {
     'Fail the check at severity',
     'Show inline comments from severity',
     'Maximum inline comments',
+    'Protected path patterns',
   ]) {
     assert.ok(
       adminSettingsHtml.includes(label),
@@ -676,6 +693,31 @@ try {
   console.log(
     'PASS severity settings persistence, audit and skipped run details',
   )
+
+  const saveProtectedPaths = await postServerFn(base, ids.saveSettings, {
+    ...updatedReviewSettings,
+    protectedPaths: ['infra/**', '**/CODEOWNERS'],
+  })
+  assert.equal(saveProtectedPaths.status, 200, await saveProtectedPaths.text())
+  const protectedRequest = reviewerRequests.findLast(
+    (request) => request.url === '/api/settings' && request.method === 'PUT',
+  )
+  assert.deepEqual(protectedRequest?.body.protectedPaths, [
+    'infra/**',
+    '**/CODEOWNERS',
+  ])
+  const protectedAuditHtml = await (
+    await fetch(`${base}/audit`, { headers })
+  ).text()
+  assert.match(protectedAuditHtml, /Protected paths/)
+  assert.ok(protectedAuditHtml.includes('infra/**'))
+
+  const protectedPage = await fetch(`${base}/runs/run-protected`, { headers })
+  const protectedHtml = await protectedPage.text()
+  assert.equal(protectedPage.status, 200, protectedHtml)
+  assert.match(protectedHtml, /Human approval required for protected paths/)
+  assert.match(protectedHtml, /action required/)
+  console.log('PASS protected paths settings, audit and run detail evidence')
 
   const modelInput = { installationId: 1, repositoryId: 42, model: 'model-a' }
   const saveRepositoryModelFn = await postServerFn(

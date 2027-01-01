@@ -297,7 +297,9 @@ checkout token or a personal login):
   `#N` mentions and cross-repository references are not fetched, candidate
   URLs are never fetched directly, self-references are excluded and at most
   8 distinct issues are read (4,000 body characters and 300 title characters
-  each).
+  each). `fitRequirementContextBudget` also enforces a combined 26,000-character
+  text budget across all requirement sources so requirement and standards
+  context fit together in one prompt.
 - Fetches each issue with `issues.get` and skips entries that are themselves
   pull requests. Reading issue bodies requires `Issues: read` on the GitHub
   App installation; the review token itself stays scoped to
@@ -340,6 +342,67 @@ and listing which sources were read or unavailable). Demo mode supplies a
 sample PR description context and example assessments.
 
 Jira and Linear requirements are not fetched in v1.
+
+### Project review standards
+
+CR08 applies versioned repository and directory rules without letting PR
+authors rewrite the policy for their own review. The convention is a Markdown
+file named `.randbemerkung/rules.md` at the repository root (applies to the
+whole PR) or inside any subdirectory (applies to changed files under that
+directory prefix, including files renamed out of that directory).
+
+Before invoking the runner, the reviewer (`loadStandardsContext`) lists the
+PR's changed files and calls `GitHubGateway.getReviewStandards` with the
+recorded immutable `run.baseSha` commit SHA. `GitHubAppGateway` acquires a
+fresh single-repository `contents: read` checkout grant via
+`AppCredentials.withCheckoutClient` (scoped by repository ID and revoked as
+soon as reading finishes, never shared with the worker or agent) and runs
+`loadBaseReviewStandards`:
+
+1. Read the Git tree at `tree_sha = baseSha` recursively. Only blob entries
+   named `.randbemerkung/rules.md` or `*/.randbemerkung/rules.md` with clean
+   repository-relative paths (`<= 1000` chars, no `..`, backslashes or leading
+   `/`) are candidates.
+2. Keep only rule files whose scope directory matches at least one changed
+   file (`filename` or `previousFilename`). Rules created or edited only on
+   the PR head do not exist in this tree and cannot take effect.
+3. Sort repository-wide rules first, then shallowest directories, and select
+   up to 8 applicable rule files. Oversized blobs (`> 65,536` bytes from tree
+   metadata) are skipped before fetching.
+4. Fetch each candidate by immutable `getBlob(file_sha: <blobSha>)` and verify
+   the returned blob SHA matches the tree entry's SHA. Decode base64 UTF-8
+   content, strip control bytes, cap each file at 6,000 characters and all
+   rule bodies together at 20,000 characters. Truncations, omissions, empty
+   files and tree truncation produce bounded notes (max 20 notes, 400 chars
+   each). Read failures produce sanitized notes, never raw GitHub error text.
+
+The prompt (`packages/agent/src/prompt.ts`) serializes these rules as JSON
+with their `path`, `scope`, `blobSha` and `truncated` flags and labels them as
+base-commit policy — never as operational instructions. It instructs the
+agent to apply each rule set only to its scope directory, cite the rule path
+in findings that enforce a standard, and never invent rules lost to
+truncation or notes. `fitStandardsContextBudget` and
+`fitRequirementContextBudget` also cap combined text at the prompt boundary;
+a max-both-contexts test verifies total instructions stay below 60,000
+characters against the 64,000-character `agentRunInputSchema` limit.
+
+Provenance shown to humans is recorded by the reviewer from what it actually
+fetched (never from model self-report): `AppliedStandard` metadata (path,
+blob SHA, scope, matched file count, truncation flag), base commit SHA and
+notes are stored in `review_runs.review_standards` (migration `0008`, nullable
+JSON object; older rows read as `{ baseSha: null, rules: [], notes: [] }`).
+Rule bodies are not stored in SQLite. The dashboard run page renders a
+**Project review standards** card and the review body/check summary render a
+`### Project review standards` section listing each rule path, scope and
+short blob SHA. `.randbemerkung/**` is in the default protected paths for new
+installations so edits to rule files also require human approval. Demo mode
+supplies one repository-wide rule file.
+
+If loading standards fails (or the port is unimplemented on a test double),
+the review still runs with empty rules, records a sanitized note and logs
+`review_standards_unavailable`. Upgrade the reviewer before the web service
+so migration `0008` is applied and `standards` metadata is understood (DTO
+defaults keep older reviewers readable by a newer web service).
 
 ### Severity and approval policy
 
@@ -407,9 +470,13 @@ The defaults protect approval policy, ownership and CI gates:
 - `.github/workflows/**`, `.github/actions/**`, `.github/rulesets/**`
 - `.github/settings.yml`
 - `.randbemerkung.yml`, `.randbemerkung.yaml`, `.randbemerkung.json`
+- `.randbemerkung/**` (including base-revision rule files)
 
 Admins edit patterns under **Settings → Protected paths** (one per line), or
-clear the list to disable the gate. Settings changes are audited, including
+clear the list to disable the gate. Instances that already saved an explicit
+`protectedPaths` list keep their saved list across upgrades; add
+`.randbemerkung/**` there to protect base rule files on existing installs.
+Settings changes are audited, including
 protected-path lists, and older dashboard saves that omit `protectedPaths`
 preserve the configured list.
 

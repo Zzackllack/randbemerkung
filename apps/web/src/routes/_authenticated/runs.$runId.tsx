@@ -264,6 +264,54 @@ function RunDetailPage() {
         </section>
       ) : null}
 
+      {run.standards.rules.length > 0 || run.standards.notes.length > 0 ? (
+        <section className="card p-5 sm:p-6">
+          <h2 className="font-display text-2xl text-ink">
+            Project review standards
+          </h2>
+          <p className="mt-1 text-sm leading-relaxed text-muted">
+            Rules loaded from approved base commit{' '}
+            <code className="font-mono text-xs text-ink">
+              {run.standards.baseSha
+                ? run.standards.baseSha.slice(0, 12)
+                : 'unknown'}
+            </code>
+            . Only versions on the base commit apply, so changes in this pull
+            request cannot rewrite the policy used to review it.
+          </p>
+          {run.standards.rules.length > 0 ? (
+            <ul className="mt-4 divide-y divide-line">
+              {run.standards.rules.map((rule) => (
+                <li
+                  key={`${rule.path}:${rule.blobSha}`}
+                  className="py-3 first:pt-0 last:pb-0"
+                >
+                  <code className="font-mono text-xs font-semibold text-ink">
+                    {rule.path}
+                  </code>
+                  <p className="mt-1 text-xs text-muted">
+                    Scope: {rule.scope || '/'} · blob{' '}
+                    <span className="font-mono">
+                      {rule.blobSha.slice(0, 12)}
+                    </span>{' '}
+                    · {rule.matchedFiles} matching changed{' '}
+                    {rule.matchedFiles === 1 ? 'file' : 'files'}
+                    {rule.truncated ? ' · truncated to fit prompt budget' : ''}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {run.standards.notes.length > 0 ? (
+            <ul className="mt-3 space-y-1 text-xs text-muted">
+              {run.standards.notes.map((note) => (
+                <li key={note}>{note}</li>
+              ))}
+            </ul>
+          ) : null}
+        </section>
+      ) : null}
+
       {run.requirements.length > 0 ? (
         <section className="space-y-3">
           <div>

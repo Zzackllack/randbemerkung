@@ -167,6 +167,12 @@ Key behaviours:
   status with evidence. Granting the App `Issues: read` lets it read issue
   bodies; without it, PR descriptions are still checked and unreadable issues
   are reported as unavailable.
+- **[Project review standards](docs/architecture.md#project-review-standards).**
+  Place `.randbemerkung/rules.md` at the repository root or in subdirectories.
+  Rules are read strictly from the base commit's immutable blobs via a
+  short-lived `contents: read` client — never from the PR head — and applied
+  to matching changed files. The run page and review body list which rule
+  files, scopes and blob SHAs were applied.
 - **Re-reviews** compare App-authored discussions with the current diff.
   Existing findings stay on their threads, resolved matches stay resolved
   and obsolete, unanswered threads can be retired after a complete review.

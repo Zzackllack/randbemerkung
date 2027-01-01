@@ -85,6 +85,19 @@ const protectedRun = {
   checkRunId: 77,
   checkConclusion: 'action_required',
   protectedMatches: [{ path: 'CODEOWNERS', pattern: '**/CODEOWNERS' }],
+  standards: {
+    baseSha: 'b'.repeat(40),
+    rules: [
+      {
+        path: '.randbemerkung/rules.md',
+        blobSha: 'c'.repeat(40),
+        scope: '',
+        matchedFiles: 1,
+        truncated: false,
+      },
+    ],
+    notes: [],
+  },
   requirements: [
     {
       requirement: 'Reject expired tokens before loading users',
@@ -734,6 +747,8 @@ try {
   assert.match(protectedHtml, /Requirements verification/)
   assert.match(protectedHtml, /Reject expired tokens before loading users/)
   assert.match(protectedHtml, /issue #12/)
+  assert.match(protectedHtml, /Project review standards/)
+  assert.ok(protectedHtml.includes('.randbemerkung/rules.md'))
   console.log('PASS protected paths settings, audit and run detail evidence')
 
   const modelInput = { installationId: 1, repositoryId: 42, model: 'model-a' }
